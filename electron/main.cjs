@@ -188,6 +188,10 @@ function createStudio() {
   if (process.env.KEYCAST_SMOKE) smokeTest(studio, process.env.KEYCAST_SMOKE);
   studio.loadURL(`${UI_ORIGIN}/index.html${SELFTEST ? '#selftest' : ''}`);
   if (SELFTEST) setupSelfTest(studio);
+  // macOS: the app lives in the menu bar, so closing the window only puts it away (Quit ends it).
+  studio.on('close', (e) => {
+    if (MAC && tray && !quitting && !SELFTEST && !process.env.KEYCAST_SMOKE) { e.preventDefault(); studio.hide(); }
+  });
   studio.on('closed', () => {
     studio = null;
     dropUnfinishedExports();
@@ -229,31 +233,57 @@ let tray = null;
 function createTray() {
   if (process.env.KEYCAST_SMOKE) return;
   try {
-    let icon = nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'));
-    icon = icon.resize(MAC ? { width: 18, height: 18 } : { width: 16, height: 16 });
-    tray = new Tray(icon);
+    tray = new Tray(trayIcon(false));
     tray.setToolTip('KeyCast Studio');
+    // A click opens the app (or, while recording, brings back a bar that was sent to the tray).
+    // macOS shows a menu on any click when one is set, so there the menu opens on a right click.
     tray.on('click', () => {
-      // While recording, the bar may have been hidden to the tray: bring that back first.
-      if (toolbar && !toolbar.isDestroyed() && !toolbar.isVisible()) { toolbar.showInactive(); return; }
-      if (!MAC) showStudio();
+      if (showToolbar()) return;
+      if (recordingActive) return;
+      showStudio(true);
     });
+    if (MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
     drawTray();
   } catch (err) {
     console.error('Tray unavailable:', err);
     tray = null;
   }
 }
-function showStudio() {
+/** summon: opened from the tray or menu bar, so the page plays its short entrance (and sound). */
+function showStudio(summon = false) {
   if (!studio || studio.isDestroyed()) return;
+  const away = !studio.isVisible() || studio.isMinimized() || !studio.isFocused();
   if (studio.isMinimized()) studio.restore();
   studio.show();
   studio.focus();
+  if (summon === true && away) studio.webContents.send('window:summon');
+}
+/** Menu bar and tray pictures (electron/tray): a template on macOS, the red light while recording. */
+function trayIcon(recording) {
+  const name = MAC ? (recording ? 'macRec' : 'macTemplate') : (recording ? 'winRec' : 'win');
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'tray', `${name}.png`));
+  if (MAC && !recording) icon.setTemplateImage(true);
+  return icon;
+}
+/** The recording bar, when it was sent to the tray: bring it back. True when it did. */
+function showToolbar() {
+  if (!toolbar || toolbar.isDestroyed() || toolbar.isVisible()) return false;
+  toolbar.showInactive();
+  toolbar.webContents.send('toolbar:shown');
+  showTrayTime(null);
+  return true;
+}
+/** While the bar is in the tray, the tray says that a recording is running and for how long. */
+function showTrayTime(text) {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setToolTip(text ? `KeyCast Studio · ${text}` : 'KeyCast Studio');
+  if (MAC) tray.setTitle(text ? ` ${text}` : '');
 }
 // Quitting while recording: stop the recording first so its files are finished and saved,
 // then quit once the recording is written (or after a while if that never happens).
 let recordingActive = false;
 let quitAfterRecording = false;
+let quitting = false; // set once the app is asked to quit: then macOS windows really close
 function quitWhenSaved() {
   if (quitAfterRecording && !recordingActive) setTimeout(() => app.quit(), 300);
 }
@@ -272,20 +302,32 @@ function trayCommand(action) {
 }
 function drawTray() {
   if (!tray || tray.isDestroyed()) return;
+  tray.setImage(trayIcon(recordingActive));
+  if (!recordingActive) showTrayTime(null);
+  if (!MAC) tray.setContextMenu(trayMenu());
+}
+function trayMenu() {
   const t = trayText();
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: t.open, click: showStudio },
+  if (recordingActive) {
+    return Menu.buildFromTemplate([
+      { label: `● ${t.recording}`, enabled: false },
+      { label: t.showBar, click: () => showToolbar() },
+      { label: t.stop, click: () => studio?.webContents.send('recorder:command', 'stop') },
+    ]);
+  }
+  return Menu.buildFromTemplate([
+    { label: t.open, click: () => showStudio(true) },
     { label: t.record, enabled: !input.running, click: () => trayCommand('record') },
     { label: keysOnly ? t.keysOff : t.keysOn, enabled: keysOnly || !input.running, click: () => trayCommand('keys') },
     { label: t.small, type: 'checkbox', checked: compact, click: () => trayCommand(compact ? 'big' : 'small') },
     { type: 'separator' },
     { label: t.quit, role: 'quit' },
-  ]));
+  ]);
 }
 // The page sends its words for the menu (in the language picked there).
 let trayWords = null;
 function trayText() {
-  return trayWords || { open: 'Open KeyCast Studio', record: 'Start recording', keysOn: 'Show keys on screen', keysOff: 'Hide keys', small: 'Small window', quit: 'Quit' };
+  return trayWords || { open: 'Open KeyCast Studio', record: 'Start recording', keysOn: 'Show keys on screen', keysOff: 'Hide keys', small: 'Small window', quit: 'Quit', recording: 'Recording', showBar: 'Show the recording bar', stop: 'Stop' };
 }
 
 function displayFor(displayId) {
@@ -293,9 +335,8 @@ function displayFor(displayId) {
   return displays.find((d) => String(d.id) === String(displayId)) || screen.getPrimaryDisplay();
 }
 
-const TOOLBAR_WIDTH = { full: 536, mini: 236 };
 function openToolbar(display) {
-  const width = TOOLBAR_WIDTH.full;
+  const width = 496; // the bar (480px) and its 8px margins: src/toolbar.html
   const height = 64;
   toolbar = new BrowserWindow({
     width, height,
@@ -711,23 +752,21 @@ function registerIpc() {
     studio?.webContents.send('recorder:command', action);
   });
 
-  // The recording bar switches between its small and its usual form: the window follows, so only
-  // the bar itself is in the way of what is being recorded. Its left edge stays where it is (the
-  // bar must not jump while it changes); a bar that opens small is put in the middle once.
-  ipcMain.on('toolbar:mini', (e, on, recenter) => {
-    if (!toolbar || toolbar.isDestroyed() || e.sender !== toolbar.webContents) return;
-    const b = toolbar.getBounds();
-    const width = on ? TOOLBAR_WIDTH.mini : TOOLBAR_WIDTH.full;
-    const area = screen.getDisplayMatching(b).workArea;
-    toolbar.setBounds({ x: recenter ? Math.round(area.x + area.width / 2 - width / 2) : b.x, y: b.y, width, height: b.height });
-  });
-  // "Hide to the tray" on the small bar: a click on the tray icon shows it again.
+  // "Hide to tray": the bar goes away (it plays its own short exit first) and the tray shows that
+  // the recording is running; a click on the tray icon, or its menu, brings the bar back.
   ipcMain.on('toolbar:hide', (e) => {
-    if (toolbar && !toolbar.isDestroyed() && e.sender === toolbar.webContents) toolbar.hide();
+    if (!toolbar || toolbar.isDestroyed() || e.sender !== toolbar.webContents) return;
+    toolbar.hide();
+    showTrayTime(trayText().recording);
   });
 
   ipcMain.on('recorder:status', (_e, status) => {
-    if (toolbar && !toolbar.isDestroyed()) toolbar.webContents.send('recorder:status', { ...status, keysPaused: input.keysPaused });
+    if (!toolbar || toolbar.isDestroyed()) return;
+    toolbar.webContents.send('recorder:status', { ...status, keysPaused: input.keysPaused });
+    if (!toolbar.isVisible()) {
+      const sec = Math.floor((status.elapsedMs || 0) / 1000);
+      showTrayTime(`${trayText().recording} ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
+    }
   });
 
   ipcMain.handle('project:create', () => newProjectDir());
@@ -1006,7 +1045,7 @@ function registerIpc() {
     return true;
   });
   ipcMain.on('tray:words', (_e, words) => {
-    const keys = ['open', 'record', 'keysOn', 'keysOff', 'small', 'quit'];
+    const keys = ['open', 'record', 'keysOn', 'keysOff', 'small', 'quit', 'recording', 'showBar', 'stop'];
     if (words && keys.every((k) => typeof words[k] === 'string' && words[k].length < 60)) { trayWords = Object.fromEntries(keys.map((k) => [k, words[k]])); drawTray(); }
   });
   // macOS: show the permission prompts, then open the matching page of System Settings.
@@ -1140,6 +1179,7 @@ if (!single) {
   });
 
   app.on('before-quit', (e) => {
+    quitting = true;
     if (!recordingActive || !studio || studio.isDestroyed()) return;
     e.preventDefault();
     if (quitAfterRecording) return;

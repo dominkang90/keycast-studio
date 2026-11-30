@@ -623,4 +623,6 @@ export default {
   "작게 보기": "Barra pequeña",
   "크게 보기": "Barra completa",
   "트레이로 숨기기": "Ocultar en la bandeja",
+  "녹화 막대 보이기": "Mostrar la barra de grabación",
+  "메뉴 막대로 숨기기": "Ocultar en la barra de menús",
 };

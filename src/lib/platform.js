@@ -258,4 +258,5 @@ export const platform = {
   onUpdateProgress(fn) { return isDesktop && api.onUpdateProgress ? api.onUpdateProgress(fn) : () => {}; },
   trayWords(words) { if (isDesktop) api.trayWords?.(words); },
   onTray(fn) { if (isDesktop) api.onTray?.(fn); },
+  onSummon(fn) { if (isDesktop) api.onSummon?.(fn); },
 };

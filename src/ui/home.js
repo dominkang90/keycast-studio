@@ -385,7 +385,7 @@ function portableNote() {
 }
 
 // ------------------------------------------------------------------ tray menu
-platform.trayWords({ open: T('KeyCast Studio 열기'), record: T('녹화 시작'), keysOn: T('키 표시 켜기'), keysOff: T('키 표시 끄기'), small: T('작은 창'), quit: T('종료') });
+platform.trayWords({ open: T('KeyCast Studio 열기'), record: T('녹화 시작'), keysOn: T('키 표시 켜기'), keysOff: T('키 표시 끄기'), small: T('작은 창'), quit: T('종료'), recording: T('녹화 중'), showBar: T('녹화 막대 보이기'), stop: T('멈춤') });
 platform.onTray(async (action) => {
   if (action === 'small' || action === 'big') {
     store.set('compact', action === 'small');

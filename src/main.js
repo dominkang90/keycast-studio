@@ -17,4 +17,28 @@ window.addEventListener('beforeunload', () => {
   if (ed?.dirty) { ed.dirty = false; platform.saveProject(ed.project).catch(() => {}); }
 });
 
+// Opened from the tray or the menu bar: the window settles in with a soft two-note chime.
+platform.onSummon(() => {
+  const app = document.getElementById('app');
+  app.classList.remove('summon');
+  void app.offsetWidth; // restart the animation
+  app.classList.add('summon');
+  try {
+    const ctx = new AudioContext();
+    [[659.25, 0], [987.77, 0.09]].forEach(([hz, at]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0, ctx.currentTime + at);
+      gain.gain.linearRampToValueAtTime(0.07, ctx.currentTime + at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.42);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + at);
+      osc.stop(ctx.currentTime + at + 0.45);
+    });
+    setTimeout(() => ctx.close(), 900);
+  } catch { /* no sound device */ }
+});
+
 export function launchStudio() { return showHome(); }

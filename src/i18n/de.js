@@ -623,4 +623,6 @@ export default {
   "작게 보기": "Kleine Leiste",
   "크게 보기": "Ganze Leiste",
   "트레이로 숨기기": "In den Infobereich ausblenden",
+  "녹화 막대 보이기": "Aufnahmeleiste anzeigen",
+  "메뉴 막대로 숨기기": "In die Menüleiste ausblenden",
 };
