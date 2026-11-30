@@ -89,6 +89,8 @@ KeyCast Studio has to see the keys you press to show them in the video, so pleas
 |---|---|
 | ![Home screen](docs/home.png) | ![Key settings in the editor](docs/editor-keys.png) |
 
+<p align="center"><img src="docs/rec-bar.png" width="60%" alt="The recording bar: usual and small"></p>
+
 ## Install
 
 <p align="center"><img src="docs/readme/size.en.svg" width="100%" alt="Windows download, v1.1 and today"></p>

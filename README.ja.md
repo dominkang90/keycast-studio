@@ -89,6 +89,8 @@
 |---|---|
 | ![ホーム画面](docs/home.png) | ![エディターのキー設定](docs/editor-keys.png) |
 
+<p align="center"><img src="docs/rec-bar.png" width="60%" alt="録画バー：通常表示と小さい表示"></p>
+
 ## インストール
 
 <p align="center"><img src="docs/readme/size.ja.svg" width="100%" alt="Windows 版のサイズ：v1.1 と現在"></p>

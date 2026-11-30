@@ -28,13 +28,23 @@ if (!help.includes('capture_cursor')) {
   console.error(`${ffmpeg} has no gfxcapture filter. Use ffmpeg 8 or newer (for example the Gyan.FFmpeg essentials build).`);
   process.exit(1);
 }
+// ffmpeg's own license and where its source code is, as its license asks. It is looked for above
+// ffmpeg's bin folder (the Gyan builds) and beside ffmpeg (a copy taken from a packaged app), and
+// must be the GNU text: a file that is only named LICENSE may belong to another program, and
+// that one was once packed in its place. Without the license nothing is bundled.
+const ffmpegDir = path.dirname(ffmpeg);
+const licenseFile = [path.join(ffmpegDir, '..', 'LICENSE'), path.join(ffmpegDir, '..', 'LICENSE.txt'), path.join(ffmpegDir, 'FFMPEG-LICENSE.txt')]
+  .find((p) => fs.existsSync(p) && /GNU (LESSER )?GENERAL PUBLIC LICENSE/.test(fs.readFileSync(p, 'utf8')));
+if (!licenseFile) {
+  console.error(`No FFmpeg license (GNU GPL or LGPL text) found next to ${ffmpeg}. Put it there as FFMPEG-LICENSE.txt, or use a build that ships its LICENSE.`);
+  process.exit(1);
+}
+const licenseText = fs.readFileSync(licenseFile);
 const version = execFileSync(ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8' });
 
 fs.mkdirSync(binDir, { recursive: true });
 fs.copyFileSync(ffmpeg, path.join(binDir, 'ffmpeg.exe'));
-// ffmpeg's own license and where its source code is, as its license asks
-const licenseFile = ['LICENSE', 'LICENSE.txt'].map((n) => path.join(path.dirname(path.dirname(ffmpeg)), n)).find((p) => fs.existsSync(p));
-if (licenseFile) fs.copyFileSync(licenseFile, path.join(binDir, 'FFMPEG-LICENSE.txt'));
+fs.writeFileSync(path.join(binDir, 'FFMPEG-LICENSE.txt'), licenseText);
 fs.writeFileSync(path.join(binDir, 'FFMPEG-README.txt'), [
   'This folder holds an unmodified copy of FFmpeg, used by KeyCast Studio to record the screen',
   'without the mouse pointer. FFmpeg is a separate program under its own license (see',

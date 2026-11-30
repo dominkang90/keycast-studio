@@ -89,6 +89,8 @@
 |---|---|
 | ![主界面](docs/home.png) | ![编辑器中的按键设置](docs/editor-keys.png) |
 
+<p align="center"><img src="docs/rec-bar.png" width="60%" alt="录制栏：常规与缩小显示"></p>
+
 ## 安装
 
 <p align="center"><img src="docs/readme/size.zh-CN.svg" width="100%" alt="Windows 版大小：v1.1 与现在"></p>

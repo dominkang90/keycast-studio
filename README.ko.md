@@ -90,6 +90,8 @@
 |---|---|
 | ![처음 화면](docs/home.png) | ![편집 화면의 키 설정](docs/editor-keys.png) |
 
+<p align="center"><img src="docs/rec-bar.png" width="60%" alt="녹화 막대: 보통 모양과 작은 모양"></p>
+
 ## 설치
 
 <p align="center"><img src="docs/readme/size.ko.svg" width="100%" alt="Windows 설치 파일, v1.1과 지금"></p>
