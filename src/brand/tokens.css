@@ -1,4 +1,4 @@
-/* KeyCast Studio: v2.9.1 baseline + Brand 01. */
+/* KeyCast Studio: v2.9.1 baseline + Brand 02 (record mark, Apple-style finish). */
 :root {
   /* graphite ramp */
   --bg-deep: #0f0f10;
@@ -25,9 +25,9 @@
   --r-key: 5px; --r-ctl: 8px; --r-card: 14px; --r-panel: 18px;
   /* type scale */
   --t-meta: 12px; --t-small: 13px; --t-body: 14px; --t-title: 16px; --t-page: 20px;
-  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
-  --display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Malgun Gothic", monospace;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Malgun Gothic", monospace;
   /* motion: one curve, three lengths */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fast: 150ms; --mid: 200ms; --slow: 420ms;

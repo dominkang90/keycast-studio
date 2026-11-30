@@ -96,7 +96,7 @@ input[type="color"] { width: 36px; height: 28px; padding: 0; border: 1px solid v
 .topbar { height: 56px; flex: none; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s5); border-bottom: 1px solid var(--line); background: var(--bg-deep); }
 .brand { display: flex; align-items: center; gap: var(--s3); font: 600 15px/1 var(--display); letter-spacing: -0.01em; margin-right: var(--s2); }
 .brand i { font-style: normal; font-weight: 400; color: var(--text-2); }
-.brand-mark { width:24px; height:24px; flex:none; background:center / contain no-repeat url('./brand/keycap.svg'); }
+.brand-mark { width:24px; height:24px; flex:none; background:center / contain no-repeat url('./brand/mark.svg'); }
 .topbar .lang-menu { width: auto; height: 32px; padding: 0 28px 0 10px; font-size: var(--t-meta); }
 .topbar input[type="text"] { height: 32px; background: transparent; border-color: transparent; font-weight: 500; }
 .topbar input[type="text"]:hover { border-color: var(--line-input); }
