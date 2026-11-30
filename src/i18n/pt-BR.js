@@ -625,4 +625,7 @@ export default {
   "트레이로 숨기기": "Ocultar na bandeja",
   "녹화 막대 보이기": "Mostrar a barra de gravação",
   "메뉴 막대로 숨기기": "Ocultar na barra de menus",
+  "⬇️ 자동 업데이트: 켬": "⬇️ Atualizações automáticas: sim",
+  "⬇️ 자동 업데이트: 끔": "⬇️ Atualizações automáticas: não",
+  "화면 기록 권한이 없어 화면 목록을 읽지 못했습니다. 시스템 설정 → 개인정보 보호 및 보안 → 화면 기록에서 KeyCast Studio를 켜고(이미 켜져 있으면 껐다가 다시 켜고) 앱을 다시 여세요.": "Não foi possível ler a lista de telas porque a gravação de tela não está permitida. Em Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela, ative o KeyCast Studio (se já estiver ativo, desative e ative de novo) e abra o app novamente.",
 };

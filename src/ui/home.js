@@ -28,12 +28,17 @@ export async function loadDevices() {
   }
 }
 
+let sourcesBlocked = false; // macOS refused the list of screens: show the permission hint
 export async function refreshSources() {
   try {
     state.sources = await platform.listSources();
+    sourcesBlocked = false;
   } catch (err) {
     state.sources = [];
-    toast(T('화면 목록을 읽지 못했습니다: {0}', err.message), true);
+    // macOS without Screen Recording permission (also after an update: the unsigned app counts as a
+    // new one, and the old entry in System Settings no longer applies) fails here.
+    sourcesBlocked = isDesktop && /Mac/i.test(navigator.platform);
+    toast(sourcesBlocked ? T('화면 기록 권한이 없어 화면 목록을 읽지 못했습니다. 시스템 설정 → 개인정보 보호 및 보안 → 화면 기록에서 KeyCast Studio를 켜고(이미 켜져 있으면 껐다가 다시 켜고) 앱을 다시 여세요.') : T('화면 목록을 읽지 못했습니다: {0}', err.message), true);
   }
   if (!state.sources.find((s) => s.id === state.sourceId)) {
     state.sourceId = (state.sources.find((s) => s.kind === 'screen') || state.sources[0])?.id || null;
@@ -144,7 +149,7 @@ export function renderHome(projects) {
     !state.info?.inputHook && isDesktop ? h('div', { class: 'hint warn' }, T('키보드 기록 모듈을 불러오지 못했습니다. 키 표시 없이 녹화됩니다.')) : null,
     !isDesktop ? h('div', { class: 'hint warn' }, T('브라우저에서는 이 탭에 초점이 있을 때 누른 키만 기록됩니다. 모든 프로그램의 키를 표시하려면 데스크톱 앱을 실행하세요.')) : null,
     // macOS asks for Accessibility (keys) and Screen Recording before they work.
-    state.info?.access && (!state.info.access.accessibility || state.info.access.screen !== 'granted')
+    state.info?.access && (sourcesBlocked || !state.info.access.accessibility || state.info.access.screen !== 'granted')
       ? h('div', { class: 'hint warn' }, T('macOS에서는 손쉬운 사용(키 기록)과 화면 기록 권한이 필요합니다. 허용한 뒤 앱을 다시 여세요.'),
         h('div', { style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: async () => { await platform.askAccess(); state.info = await platform.info(); showHome(); } }, T('권한 설정 열기'))))
       : null,
@@ -247,6 +252,7 @@ function settingsMenu() {
     isDesktop ? item(T('⌨ 단축키'), openShortcuts) : '',
     isDesktop ? item(T('🧩 확장 기능'), openExtensions) : '',
     isDesktop ? item(store.get('updateCheck', true) ? T('🔔 새 버전 알림: 켬') : T('🔕 새 버전 알림: 끔'), () => { store.set('updateCheck', !store.get('updateCheck', true)); showHome(); }) : '',
+    state.info?.updateAuto ? item(store.get('updateAuto', true) ? T('⬇️ 자동 업데이트: 켬') : T('⬇️ 자동 업데이트: 끔'), () => { store.set('updateAuto', !store.get('updateAuto', true)); showHome(); }) : '',
     h('div', { class: 'menu-lang' }, h('span', {}, T('언어')), langMenu()));
   const btn = h('button', { class: 'btn small', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
     if (!pop.hidden) { close(); return; }
@@ -423,16 +429,19 @@ async function latestUpdate() {
 }
 
 // Updating in place (installed Windows app): downloading goes on while the home screen redraws.
+let autoTried = false; // the automatic download failed once: wait for the button
 let updateJob = null; // { stage: 'downloading' | 'ready', pct }
 let redrawUpdate = () => {};
 platform.onUpdateProgress((pct) => { if (updateJob?.stage === 'downloading') { updateJob.pct = pct; redrawUpdate(); } });
-function startUpdate() {
+/** quiet: started by the app itself, so a failure only leaves the "Update now" button. */
+function startUpdate(quiet = false) {
   if (updateJob) return;
   updateJob = { stage: 'downloading', pct: 0 };
   redrawUpdate();
   platform.downloadUpdate().then((version) => { updateJob = { stage: 'ready', version: typeof version === 'string' ? version : null }; redrawUpdate(); }, (err) => {
     console.error(err);
     updateJob = null;
+    if (quiet === true) { autoTried = true; redrawUpdate(); return; }
     toast(T('새 버전을 받지 못했습니다. 내려받는 페이지를 엽니다.'), true);
     platform.openUpdate();
     redrawUpdate();
@@ -453,7 +462,7 @@ function updateSlot(short = false) {
       } else if (updateJob?.stage === 'downloading') {
         action = h('button', { class: 'btn small', disabled: true }, T('내려받는 중 {0}%', updateJob.pct || 0));
       } else if (inPlace) {
-        action = h('button', { class: 'btn small primary', onclick: startUpdate }, T('지금 업데이트'));
+        action = h('button', { class: 'btn small primary', onclick: () => startUpdate() }, T('지금 업데이트'));
       } else {
         action = h('button', { class: 'btn small primary', onclick: () => platform.openUpdate() }, T('받으러 가기'));
       }
@@ -465,6 +474,8 @@ function updateSlot(short = false) {
     };
     redrawUpdate = draw;
     draw();
+    // Installed Windows app: fetch it now; it is installed when the app quits.
+    if (state.info?.updateAuto && store.get('updateAuto', true) !== false && !autoTried) startUpdate(true);
   });
   return slot;
 }
