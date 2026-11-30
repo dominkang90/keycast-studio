@@ -667,6 +667,8 @@ function registerIpc() {
     portable: PORTABLE ? { root: PORTABLE.root, oldRecordings: oldRecordingsDir() } : null,
     tray: !!tray && !tray.isDestroyed(),
     updateInPlace: canUpdateInPlace(),
+    // Windows fetches a new version by itself and installs it when the app quits (a switch turns it off).
+    updateAuto: canUpdateInPlace() && process.platform === 'win32',
   }));
 
   // Screen capture through ffmpeg, which can leave the mouse pointer out of the picture.
@@ -1029,7 +1031,7 @@ function registerIpc() {
     return newerThan(latest, app.getVersion()) ? { version: latest } : null;
   });
   ipcMain.handle('update:open', () => shell.openExternal(RELEASES_PAGE));
-  // The installed Windows app updates itself: download the new installer, then run it quietly.
+  // The installed Windows app and the Linux AppImage update themselves: download, then swap.
   ipcMain.handle('update:download', async () => {
     if (!canUpdateInPlace()) throw new Error('This copy cannot update itself');
     const u = updater();
@@ -1066,12 +1068,14 @@ function registerIpc() {
 
 // ---------------------------------------------------------------- updating in place
 /**
- * Only the installed Windows app replaces itself (the installer leaves its uninstaller next to the
- * exe). The portable exe cannot replace the file it runs from, macOS needs a signed app, and the
- * Linux release has no update file yet: those keep the "get it" link.
+ * The installed Windows app replaces itself (the installer leaves its uninstaller next to the exe),
+ * and so does the Linux AppImage (latest-linux.yml in the release). The portable exe cannot replace
+ * the file it runs from, macOS needs a signed app and a deb needs the administrator: those keep the
+ * "get it" link.
  */
 function canUpdateInPlace() {
   if (process.env.KEYCAST_FAKE_CURRENT) return true; // tests: an unpacked build acting as an older install
+  if (process.platform === 'linux') return app.isPackaged && !!process.env.APPIMAGE;
   if (process.platform !== 'win32' || !app.isPackaged || PORTABLE || process.env.PORTABLE_EXECUTABLE_DIR) return false;
   return fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall KeyCast Studio.exe'));
 }
@@ -1080,7 +1084,8 @@ function updater() {
   if (autoUpdaterRef) return autoUpdaterRef;
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
+  // Windows: a downloaded installer runs quietly when the app quits, so the next start is the new version.
+  autoUpdater.autoInstallOnAppQuit = process.platform === 'win32';
   if (process.env.KEYCAST_FAKE_CURRENT) {
     autoUpdater.currentVersion = new autoUpdater.currentVersion.constructor(process.env.KEYCAST_FAKE_CURRENT);
   }
@@ -1214,12 +1219,19 @@ function smokeTest(win, file) {
   win.webContents.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
-        const page = await win.webContents.executeJavaScript(`({
-          home: !!document.querySelector('.topbar') && !!document.querySelector('.home'),
-          lang: document.documentElement.lang,
-          title: document.title,
-          buttons: document.querySelectorAll('button').length,
-        })`);
+        // The home screen waits for the list of screens, which takes a while on a slow machine:
+        // look every half second, for up to 30 seconds.
+        let page;
+        for (let i = 0; i < 60; i += 1) {
+          page = await win.webContents.executeJavaScript(`({
+            home: !!document.querySelector('.topbar') && !!document.querySelector('.home'),
+            lang: document.documentElement.lang,
+            title: document.title,
+            buttons: document.querySelectorAll('button').length,
+          })`);
+          if (page.home) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
         // Written before each step, so a crash still shows how far it got.
         try { fs.writeFileSync(file, JSON.stringify({ ok: false, stage: 'page drawn', page }, null, 2)); } catch { /* ignore */ }
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).then((s) => s.length, (e) => `error: ${e.message}`);
@@ -1232,6 +1244,6 @@ function smokeTest(win, file) {
         clearTimeout(timer);
         finish({ ok: false, error: err.message }, 1);
       }
-    }, 4000);
+    }, 1000);
   });
 }
