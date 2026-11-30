@@ -670,4 +670,6 @@ export default {
   "작게 보기": "Small bar",
   "크게 보기": "Full bar",
   "트레이로 숨기기": "Hide to tray",
+  "녹화 막대 보이기": "Show the recording bar",
+  "메뉴 막대로 숨기기": "Hide to the menu bar",
 };

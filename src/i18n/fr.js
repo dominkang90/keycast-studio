@@ -623,4 +623,6 @@ export default {
   "작게 보기": "Petite barre",
   "크게 보기": "Barre complète",
   "트레이로 숨기기": "Masquer dans la zone de notification",
+  "녹화 막대 보이기": "Afficher la barre d'enregistrement",
+  "메뉴 막대로 숨기기": "Masquer dans la barre des menus",
 };

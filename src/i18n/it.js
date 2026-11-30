@@ -623,4 +623,6 @@ export default {
   "작게 보기": "Barra piccola",
   "크게 보기": "Barra completa",
   "트레이로 숨기기": "Nascondi nell'area di notifica",
+  "녹화 막대 보이기": "Mostra la barra di registrazione",
+  "메뉴 막대로 숨기기": "Nascondi nella barra dei menu",
 };

@@ -623,4 +623,6 @@ export default {
   "작게 보기": "Kleine balk",
   "크게 보기": "Volledige balk",
   "트레이로 숨기기": "Verbergen in systeemvak",
+  "녹화 막대 보이기": "Opnamebalk tonen",
+  "메뉴 막대로 숨기기": "Verbergen in menubalk",
 };

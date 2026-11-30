@@ -51,35 +51,17 @@ stop.addEventListener('click', () => {
   api?.toolbarAction('stop');
 });
 
-// Small form (light, time, stop) and the usual bar. The window is as wide as the bar, so it grows
-// before the bar widens and shrinks after the bar has narrowed.
-const mini = document.getElementById('mini');
+// Out of the way entirely: the bar slips up and away, then its window hides. The tray icon turns
+// red and shows the time; a click on it brings the bar back, and the shortcuts keep working.
 const tray = document.getElementById('tray');
-const MORPH_MS = 420; // --morph in toolbar.html
-let miniTimer = 0;
-function setMini(on, instant = false) {
-  clearTimeout(miniTimer);
-  bar.classList.toggle('instant', instant);
-  mini.setAttribute('aria-label', on ? T('크게 보기') : T('작게 보기'));
-  mini.title = on ? T('크게 보기') : T('작게 보기');
-  try { localStorage.setItem('keycast.barMini', on ? '1' : ''); } catch { /* storage blocked */ }
-  if (on) {
-    bar.classList.add('mini');
-    miniTimer = setTimeout(() => api?.toolbarMini(true, instant), instant ? 0 : MORPH_MS);
-  } else {
-    api?.toolbarMini(false, instant);
-    miniTimer = setTimeout(() => bar.classList.remove('mini'), instant ? 0 : 60);
-  }
-}
-mini.addEventListener('click', () => setMini(!bar.classList.contains('mini')));
-// Out of the way entirely: the tray icon brings the bar back, and the shortcuts keep working.
-tray.title = T('트레이로 숨기기');
-tray.setAttribute('aria-label', T('트레이로 숨기기'));
-tray.addEventListener('click', () => api?.toolbarHide());
-let startMini = false;
-try { startMini = localStorage.getItem('keycast.barMini') === '1'; } catch { /* storage blocked */ }
-setMini(startMini, true);
-requestAnimationFrame(() => bar.classList.remove('instant'));
+const mac = /Mac/i.test(navigator.platform);
+tray.title = mac ? T('메뉴 막대로 숨기기') : T('트레이로 숨기기');
+tray.setAttribute('aria-label', tray.title);
+tray.addEventListener('click', () => {
+  bar.classList.add('away');
+  setTimeout(() => api?.toolbarHide(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240);
+});
+api?.onToolbarShown?.(() => requestAnimationFrame(() => bar.classList.remove('away')));
 
 api?.onStatus((s) => {
   time.textContent = fmt(s.elapsedMs);
