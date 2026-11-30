@@ -1219,12 +1219,19 @@ function smokeTest(win, file) {
   win.webContents.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
-        const page = await win.webContents.executeJavaScript(`({
-          home: !!document.querySelector('.topbar') && !!document.querySelector('.home'),
-          lang: document.documentElement.lang,
-          title: document.title,
-          buttons: document.querySelectorAll('button').length,
-        })`);
+        // The home screen waits for the list of screens, which takes a while on a slow machine:
+        // look every half second, for up to 30 seconds.
+        let page;
+        for (let i = 0; i < 60; i += 1) {
+          page = await win.webContents.executeJavaScript(`({
+            home: !!document.querySelector('.topbar') && !!document.querySelector('.home'),
+            lang: document.documentElement.lang,
+            title: document.title,
+            buttons: document.querySelectorAll('button').length,
+          })`);
+          if (page.home) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
         // Written before each step, so a crash still shows how far it got.
         try { fs.writeFileSync(file, JSON.stringify({ ok: false, stage: 'page drawn', page }, null, 2)); } catch { /* ignore */ }
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).then((s) => s.length, (e) => `error: ${e.message}`);
@@ -1237,6 +1244,6 @@ function smokeTest(win, file) {
         clearTimeout(timer);
         finish({ ok: false, error: err.message }, 1);
       }
-    }, 4000);
+    }, 1000);
   });
 }
