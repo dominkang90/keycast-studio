@@ -112,8 +112,8 @@ The first time you make subtitles, the speech model (about 40 MB to 600 MB, depe
 
 ## Use
 
-1. Choose the whole screen or a window, pick what you are recording (**Tutorial**, **Product demo** or **Just record**) and press **Start recording**. Each option is a chip you can tap to change; shortcuts, extensions and the language are under **⚙ Settings**.
-2. Work as usual. Stop with the recording bar at the top of the screen or the shortcut; the editor opens.
+1. Choose the whole screen or a window, pick what you are recording (**Tutorial**, **Product demo** or **Just record**) and press **Start recording**. Options such as the microphone, computer sound and typing are switches in one list; shortcuts, extensions and the language are under **⚙ Settings**.
+2. Work as usual. Stop with the recording bar at the top of the screen or the shortcut; the editor opens. The bar can shrink to a small form (light, time, stop), and **Hide to tray** puts it away until you click the tray icon. The shortcuts keep working while it is hidden.
 3. Polish it on the right in three groups: **Look** (Screen, Pointer, Keys, Webcam, with one-click styles), **Edit** (Cut, Zoom, Notes) and **Sound & subtitles**. Less-used settings sit under **More**. Then press **Save as MP4**: it saves straight to your Videos folder. **Export settings…** chooses the format, quality and place.
 
 | Shortcut | Does |
