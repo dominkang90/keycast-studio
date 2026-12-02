@@ -825,7 +825,9 @@ export async function openEditor(id, preloaded) {
 
   function drawSubtitlePanel() {
     const s = project.settings;
-    const prefs = store.get('asr', { model: MODELS[1].id, language: 'korean', gpu: true });
+    // With a graphics card, small is the default: 109 s of Korean took 32 s instead of 24 s (base)
+    // on an Intel Arc 140V and got more words right. Without one, base stays (small is slow on CPU).
+    const prefs = store.get('asr', { model: MODELS[navigator.gpu ? 2 : 1].id, language: 'korean', gpu: true });
     const soundFile = project.files.voice || project.files.audio || project.files.screen;
     const hasAudio = !!soundFile;
     const progressBar = h('div', { class: 'progress hidden' }, h('div'));
