@@ -8,7 +8,7 @@ import { buildKeyGroups, visibleGroups, DRAG_LABEL, keepWithoutTyping } from '..
 import { segments, outDuration, srcToOut, outToSrc, mapCues, cutFade, softenCuts } from '../src/lib/timemap.js';
 import { autoZoomRegions, cameraAt, CursorTrack, viewRect, easeIn, zoomRect, between } from '../src/lib/zoom.js';
 import { shapeSubtitles, toSRT, wrapLines, cueWords, SUBTITLE_STYLES } from '../src/lib/subtitles.js';
-import { drawSubtitle, drawClicks, CLICK_EFFECTS, cutPhase } from '../src/lib/compositor.js';
+import { drawSubtitle, drawClicks, CLICK_EFFECTS, cutPhase, blurViews, motionShutter } from '../src/lib/compositor.js';
 import { HangulComposer, hangulText, jamoForKey } from '../src/lib/hangul.js';
 import { readExtension, applyBackground, EXAMPLE_EXTENSION } from '../src/lib/extensions.js';
 import { findSilences, busyTimes } from '../src/lib/silence.js';
@@ -586,4 +586,22 @@ test('every official extension in extensions/ is valid and loses nothing', () =>
     for (const k of kinds) assert.equal(ext[k].length, (json[k] || []).length, `${folder}: every ${k} entry is valid`);
     assert.ok(ext.count > 0);
   }
+});
+
+test('motion blur: centred shutter, dense views, none when still', () => {
+  assert.equal(motionShutter({ motionBlur: 0.5 }, 30), 1 / 60);
+  assert.equal(motionShutter({ motionBlur: 0 }, 30), 0);
+  assert.equal(motionShutter({ motionBlur: 0.5 }), 0.5 / 60);
+  const still = blurViews(() => ({ x: 0.2, y: 0.2, w: 0.5, h: 0.5 }), 1 / 60, 1920);
+  assert.equal(still.length, 0);
+  // Panning 0.6 of the view per second: 0.01 view in 1/60 s, about 19 px on a 1920 px screen.
+  const pan = (dt) => ({ x: 0.2 + 0.3 * dt, y: 0.2, w: 0.5, h: 0.5 });
+  const views = blurViews(pan, 1 / 60, 1920);
+  assert.ok(views.length >= 2 && views.length <= 16 && views.length % 2 === 0);
+  const xs = views.map((v) => v.x).sort((a, b) => a - b);
+  assert.ok(Math.abs((xs[0] + xs[xs.length - 1]) / 2 - 0.2) < 1e-9, 'centred on the frame time');
+  const gap = ((xs[1] - xs[0]) / 0.5) * 1920;
+  assert.ok(gap <= 6.01, `views are close enough to blend (${gap.toFixed(1)} px)`);
+  // A fast zoom still gets at most 8 views on each side.
+  assert.equal(blurViews((dt) => ({ x: 0, y: 0, w: 1 - dt * 20, h: 1 - dt * 20 }), 1 / 60, 1920).length, 16);
 });

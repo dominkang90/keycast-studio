@@ -59,7 +59,7 @@ export async function exportVideo(o) {
   const plan = await encodingPlan(o.format, W, H, o.fps, audioCtx.sampleRate).catch(() => null);
   // Faster than real time: frames are decoded straight from the file and the sound is mixed
   // offline. Speed changes still use the playback route, which keeps the voice's pitch.
-  if (plan && o.fast !== false && canExportFast(project, screen)) {
+  if (plan && o.fast !== false && canExportFast(project, screen, o.fast)) {
     let fast = null;
     try { fast = await openFast(o); } catch (err) { console.warn('fast export unavailable:', err); }
     if (fast) {
@@ -240,7 +240,7 @@ async function exportExact(o, { screen, webcam, W, H, audioCtx, plan }) {
   const emitTo = (target) => {
     const stop = Math.min(total, target);
     while (slot < stop) {
-      renderFrame(ctx, { W, H, t: outToSrc(segs, slot / fps), screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url, segs });
+      renderFrame(ctx, { W, H, fps, t: outToSrc(segs, slot / fps), screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url, segs });
       const frame = new VideoFrame(canvas, { timestamp: Math.round(slot * frameUs), duration: Math.round(frameUs) });
       venc.encode(frame, { keyFrame: slot % keyEvery === 0 });
       frame.close();
@@ -388,11 +388,12 @@ async function exportExact(o, { screen, webcam, W, H, audioCtx, plan }) {
 // Up to this size the decoded frames draw quickly enough that reading the file beats playing it
 // (11 s at 1920x1200: 6.2 s instead of 11.4 s). Larger recordings, such as 2880x1800, draw too
 // slowly on common graphics chips (22.5 s instead of 11.6 s) and are played back instead.
+// Checked again in v2.13 with zooms: 2880x1800 to 1080p60 took 29-32 s read, 16 s played.
 const FAST_MAX_PIXELS = 1920 * 1200;
 
-function canExportFast(project, screen) {
+function canExportFast(project, screen, fast) {
   if (typeof window === 'undefined' || !window.VideoDecoder) return false;
-  if (!(screen.videoWidth * screen.videoHeight <= FAST_MAX_PIXELS)) return false;
+  if (!(screen.videoWidth * screen.videoHeight <= FAST_MAX_PIXELS) && fast !== 'force') return false;
   return segments(project).every((g) => Math.abs(g.speed - 1) < 1e-6);
 }
 
@@ -594,7 +595,7 @@ async function exportFast(o, { W, H, plan, src, cam }) {
         const c = (await cams.next()).value;
         if (c) { lastCam?.close(); lastCam = c.toVideoFrame(); c.close(); }
       }
-      renderFrame(ctx, { W, H, t: outToSrc(segs, slot / fps), screen: lastScreen, webcam: lastCam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
+      renderFrame(ctx, { W, H, fps, t: outToSrc(segs, slot / fps), screen: lastScreen, webcam: lastCam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
       const frame = new VideoFrame(canvas, { timestamp: Math.round(slot * frameUs), duration: Math.round(frameUs) });
       venc.encode(frame, { keyFrame: slot % keyEvery === 0 });
       frame.close();
@@ -650,7 +651,7 @@ async function exportGif(o, { screen, webcam, W, H }) {
       const t = outToSrc(segs, slot / fps);
       await seek(screen, t);
       if (webcam) await seek(webcam, Math.max(0, Math.min(t - (project.offsets?.webcam || 0), (webcam.duration || t) - 0.05)));
-      renderFrame(ctx, { W, H, t, screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
+      renderFrame(ctx, { W, H, fps, t, screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
       const { data } = ctx.getImageData(0, 0, W, H);
       const palette = quantize(data, 256);
       const index = applyPalette(data, palette);
@@ -714,7 +715,7 @@ async function exportRealtime(o) {
   if (webcam) await seek(webcam, start);
 
   const draw = () => {
-    renderFrame(ctx, { W, H, t: screen.currentTime, screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
+    renderFrame(ctx, { W, H, fps: o.fps, t: screen.currentTime, screen, webcam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
   };
   draw();
 

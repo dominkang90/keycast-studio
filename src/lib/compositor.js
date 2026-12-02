@@ -262,19 +262,47 @@ function drawScreen(ctx, video, rect, view, frame, scaleUnit, blurPx = 0) {
   ctx.restore();
 }
 
-/** Faint copies of the screen along the way the camera just moved: motion blur for zoom and pan. */
-function drawCameraTrail(ctx, video, rect, views, frame, scaleUnit, strength) {
+/**
+ * How long the virtual shutter stays open, in seconds: the "motion blur" setting is the share of
+ * one frame (0.5 = the film look, half a frame). Without a frame rate (preview) 60 fps is assumed.
+ */
+export function motionShutter(zoom, fps = 60) {
+  return Math.max(0, Math.min(1, zoom.motionBlur ?? 0)) / (fps || 60);
+}
+
+/**
+ * The extra camera views to average with the sharp one for a blur over the shutter, centred on
+ * the frame time so the picture does not lag behind. Spaced about 3 px apart on screen so they
+ * melt into a smear instead of showing as copies; none when the camera hardly moves.
+ * @param {(dt:number)=>{x:number,y:number,w:number,h:number}} viewAt  view at frame time + dt
+ */
+export function blurViews(viewAt, shutter, screenW) {
+  const a = viewAt(-shutter / 2);
+  const b = viewAt(shutter / 2);
+  const moved = ((Math.abs(b.x - a.x) + Math.abs(b.y - a.y) + Math.abs(b.w - a.w)) / Math.max(1e-6, b.w)) * screenW;
+  if (!(moved > 1.5)) return [];
+  const k = Math.min(8, Math.ceil(moved / 6)); // k views on each side of the sharp one
+  const views = [];
+  for (let i = 1; i <= k; i++) {
+    const d = (shutter / 2) * (i / k);
+    views.push(i === k ? a : viewAt(-d), i === k ? b : viewAt(d));
+  }
+  return views;
+}
+
+/** Copies of the screen along the camera's path during the shutter: motion blur for zoom and pan. */
+function drawCameraTrail(ctx, video, rect, views, frame, scaleUnit) {
   const vw = video?.videoWidth || video?.displayWidth || 0;
   const vh = video?.videoHeight || video?.displayHeight || 0;
-  if (!vw || !vh || strength <= 0) return;
+  if (!vw || !vh || !views.length) return;
   const radius = frame.background === 'none' ? 0 : (frame.radius ?? 14) * scaleUnit;
   ctx.save();
   roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
   ctx.clip();
-  // Copy k drawn at 1/(k+1) over what is there makes an even average of all of them; strength
-  // blends that average with the sharp picture. Close copies read as blur, not as ghosts.
+  // Copy i drawn at 1/(i+2) over what is there keeps an even average of the sharp picture and
+  // every copy so far, so the result is the mean over the whole shutter.
   views.forEach((v, i) => {
-    ctx.globalAlpha = strength / (i + 2);
+    ctx.globalAlpha = 1 / (i + 2);
     ctx.drawImage(video, v.x * vw, v.y * vh, v.w * vw, v.h * vh, rect.x, rect.y, rect.w, rect.h);
   });
   ctx.restore();
@@ -1070,20 +1098,11 @@ export function renderFrame(ctx, f) {
   };
   const view = viewOf(cam);
   drawScreen(ctx, f.screen, rect, view, s.frame, unit, cut.style === 'blur' ? cut.k * 16 * unit : 0);
-  // Motion blur while the camera zooms or pans quickly (not across a cut: that is a jump).
-  const blurAmount = s.zoom.motionBlur ?? 0;
-  if (blurAmount > 0 && s.zoom.enabled && project.zooms?.length && cut.k === 0) {
-    // Where the camera was half a frame (at 30 fps) ago: a short, film-like smear.
-    const dt = 1 / 60;
-    const back = viewOf(cameraAt(t - dt, project.zooms, derived.cursor, s.zoom, crop));
-    const move = (Math.abs(back.x - view.x) + Math.abs(back.y - view.y) + Math.abs(back.w - view.w)) / view.w;
-    const strength = Math.min(1, Math.max(0, (move - 0.002) * 50)) * blurAmount;
-    if (strength > 0.02) {
-      const mix = (a) => ({ x: view.x + (back.x - view.x) * a, y: view.y + (back.y - view.y) * a, w: view.w + (back.w - view.w) * a, h: view.h + (back.h - view.h) * a });
-      // One copy every 8 pixels the picture moved on screen (2 to 8), so they blend into a blur.
-      const n = Math.min(8, Math.max(2, Math.ceil((move * rect.w) / 8)));
-      drawCameraTrail(ctx, f.screen, rect, Array.from({ length: n }, (_v, i) => mix((i + 1) / n)), s.frame, unit, strength);
-    }
+  // Motion blur while the camera zooms or pans (not across a cut: that is a jump).
+  const shutter = motionShutter(s.zoom, f.fps);
+  if (shutter > 0 && s.zoom.enabled && project.zooms?.length && cut.k === 0) {
+    const views = blurViews((dt) => viewOf(cameraAt(t + dt, project.zooms, derived.cursor, s.zoom, crop)), shutter, rect.w);
+    if (views.length) drawCameraTrail(ctx, f.screen, rect, views, s.frame, unit);
   }
 
   ctx.save();

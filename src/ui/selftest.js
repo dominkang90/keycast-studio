@@ -311,4 +311,65 @@ export async function selfTest() {
   console.log(`SELFTEST_DONE ${failed ? 'FAIL' : 'OK'}`);
 }
 
+/** KEYCAST_BENCH: times drawing and each export route on an imported video (KEYCAST_PICK_VIDEO). */
+async function bench() {
+  const api = window.keycast;
+  try {
+    await waitFor(() => state.sources.length, 15000); // the home screen has finished loading
+    await sleep(1000);
+    await importVideo();
+    const opened = await waitFor(() => state.editor?.project.source.kind === 'file', 90000);
+    const ed = state.editor;
+    if (!ed) throw new Error(`editor not open (${opened}): ${document.body.innerText.slice(0, 200).replace(/\s+/g, ' ')}`);
+    await waitFor(() => ed.screen.readyState >= 2, 15000);
+    const p = ed.project;
+    const sw = ed.screen.videoWidth, sh = ed.screen.videoHeight;
+    console.log(`bench source ${sw}x${sh} ${p.durationMs}ms`);
+    const longSide = 1920;
+    const W = sw >= sh ? longSide : Math.round(longSide * sw / sh), H = sw >= sh ? Math.round(longSide * sh / sw) : longSide;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { alpha: false });
+    let t0 = performance.now();
+    for (let i = 0; i < 120; i++) renderFrame(ctx, { W, H, t: 1 + i / 60, screen: ed.screen, webcam: null, project: p, derived: ed.derived, burnSubtitles: true, url: (n) => platform.mediaUrl(p.id, n) });
+    ctx.getImageData(0, 0, 1, 1);
+    console.log(`bench draw ${Math.round(120000 / (performance.now() - t0))} fps`);
+    // Camera moves for the motion blur: two far-apart clicks, frames saved mid-move.
+    p.events = [{ t: 2, type: 'md', button: 1, x: 0.2, y: 0.25 }, { t: 3.5, type: 'md', button: 1, x: 0.85, y: 0.8 }];
+    p.zooms = autoZoomRegions(p.events, p.durationMs / 1000, p.settings.zoom.scale);
+    ed.derived = derive(p);
+    const save = async (name) => {
+      const w = await platform.writerForPath(await api.selftestPath(name));
+      await w.write(new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer()));
+      await w.close();
+    };
+    for (const blur of [0, 0.5, 1]) {
+      p.settings.zoom.motionBlur = blur;
+      for (const t of [1.45, 3.1]) {
+        ed.screen.currentTime = t;
+        await new Promise((r) => { ed.screen.onseeked = r; });
+        renderFrame(ctx, { W, H, fps: 60, t, screen: ed.screen, webcam: null, project: p, derived: ed.derived, burnSubtitles: true, url: (n) => platform.mediaUrl(p.id, n) });
+        await save(`blur${blur * 100}-${t}.png`);
+      }
+      t0 = performance.now();
+      for (let i = 0; i < 120; i++) renderFrame(ctx, { W, H, fps: 60, t: 1.2 + i / 120, screen: ed.screen, webcam: null, project: p, derived: ed.derived, burnSubtitles: true, url: (n) => platform.mediaUrl(p.id, n) });
+      ctx.getImageData(0, 0, 1, 1);
+      console.log(`bench draw moving blur ${blur} ${Math.round(120000 / (performance.now() - t0))} fps`);
+    }
+    p.settings.zoom.motionBlur = 0.5;
+    for (const [name, fast] of [['exact', false], ['fast', 'force'], ['exact', false], ['fast', 'force']]) {
+      const writer = await platform.writerForPath(await api.selftestPath(`bench-${name}.mp4`));
+      t0 = performance.now();
+      await exportVideo({ project: p, derived: ed.derived, screenUrl: ed.screenUrl, webcamUrl: null, format: exportFormats()[0], url: (n) => platform.mediaUrl(p.id, n), longSide, fps: 60, burnSubtitles: true, writer, fast, signal: new AbortController().signal });
+      const s = (performance.now() - t0) / 1000;
+      console.log(`bench ${name} ${s.toFixed(1)}s = ${Math.round(p.durationMs / 1000 * 60 / s)} fps, ${writer.bytes} bytes`);
+    }
+    stopEditor();
+    await platform.deleteProject(p.id).catch(() => {});
+  } catch (err) {
+    console.log(`bench error ${err?.stack || err}`);
+  }
+  console.log('SELFTEST_DONE OK');
+}
+
 if (location.hash === '#selftest') window.__keycastSelfTest = selfTest;
+if (location.hash === '#bench') window.__keycastSelfTest = bench;

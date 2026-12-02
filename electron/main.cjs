@@ -186,7 +186,7 @@ function createStudio() {
   });
   studio.once('ready-to-show', () => studio.show());
   if (process.env.KEYCAST_SMOKE) smokeTest(studio, process.env.KEYCAST_SMOKE);
-  studio.loadURL(`${UI_ORIGIN}/index.html${SELFTEST ? '#selftest' : ''}`);
+  studio.loadURL(`${UI_ORIGIN}/index.html${SELFTEST ? (process.env.KEYCAST_BENCH ? '#bench' : '#selftest') : ''}`);
   if (SELFTEST) setupSelfTest(studio);
   // macOS: the app lives in the menu bar, so closing the window only puts it away (Quit ends it).
   studio.on('close', (e) => {
