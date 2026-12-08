@@ -299,13 +299,36 @@ function drawCameraTrail(ctx, video, rect, views, frame, scaleUnit) {
   ctx.save();
   roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
   ctx.clip();
+  // The part of the screen all copies cover is converted and scaled once, then every copy is cut
+  // from that picture: drawing a decoded video frame many times redoes its colour conversion and
+  // scaling each time, which made motion blur cost about a third of the export speed.
+  const ux = Math.max(0, Math.min(...views.map((v) => v.x)));
+  const uy = Math.max(0, Math.min(...views.map((v) => v.y)));
+  const ux2 = Math.min(1, Math.max(...views.map((v) => v.x + v.w)));
+  const uy2 = Math.min(1, Math.max(...views.map((v) => v.y + v.h)));
+  const k = Math.min(1, rect.w / (Math.min(...views.map((v) => v.w)) * vw)); // never larger than the source
+  const sw = Math.max(1, Math.round((ux2 - ux) * vw * k));
+  const sh = Math.max(1, Math.round((uy2 - uy) * vh * k));
+  const src = trailCanvas(sw, sh);
+  const sctx = src.getContext('2d', { alpha: false });
+  sctx.drawImage(video, ux * vw, uy * vh, (ux2 - ux) * vw, (uy2 - uy) * vh, 0, 0, sw, sh);
+  const px = sw / (ux2 - ux);
+  const py = sh / (uy2 - uy);
   // Copy i drawn at 1/(i+2) over what is there keeps an even average of the sharp picture and
   // every copy so far, so the result is the mean over the whole shutter.
   views.forEach((v, i) => {
     ctx.globalAlpha = 1 / (i + 2);
-    ctx.drawImage(video, v.x * vw, v.y * vh, v.w * vw, v.h * vh, rect.x, rect.y, rect.w, rect.h);
+    ctx.drawImage(src, (v.x - ux) * px, (v.y - uy) * py, v.w * px, v.h * py, rect.x, rect.y, rect.w, rect.h);
   });
   ctx.restore();
+}
+
+let trail = null;
+/** The reused scratch canvas for the motion blur copies, sized w x h. */
+function trailCanvas(w, h) {
+  if (!trail) trail = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  if (trail.width !== w || trail.height !== h) { trail.width = w; trail.height = h; }
+  return trail;
 }
 
 function toCanvas(p, rect, view) {
