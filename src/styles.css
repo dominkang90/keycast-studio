@@ -392,3 +392,81 @@ body.compact .topbar { height: 48px; padding: 0 var(--s3); }
 .banner.update { display: flex; align-items: center; gap: var(--s2); background: var(--accent-soft); color: var(--text); border-bottom-color: rgba(91, 157, 255, 0.35); }
 .banner.update .grow { min-width: 0; }
 body.compact .banner.update { padding: var(--s2) var(--s3); font-size: var(--t-meta); }
+
+/* ---------- v2.15 motion: the selection slides, presses give, windows open and close softly.
+   Timing lives in ui/motion.js (SPRING, GLIDE) and here; "reduce motion" switches it all off. */
+:root {
+  --spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --glide: cubic-bezier(0.32, 0.72, 0, 1);
+  interpolate-size: allow-keywords;
+}
+
+/* the selection capsule (ui/motion.js glide): one shape behind the chosen button */
+.glide { position: relative; isolation: isolate; }
+.glide > .pill { position: absolute; z-index: -1; pointer-events: none; border-radius: 6px; background: var(--raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.glide > button.on { background: transparent; box-shadow: none; }
+.presets.glide > .pill { border-radius: 7px; background: #636366; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.16); }
+.side-sub.glide > .pill { border-radius: 999px; background: var(--text); box-shadow: none; }
+.side-sub.glide > button.on { border-color: transparent; }
+.side-sub button { transition: color var(--mid) var(--ease), border-color var(--fast) var(--ease), transform 420ms var(--spring); }
+.glide-bar > .pill { top: auto; bottom: 0; height: 2px; border-radius: 2px; background: var(--text); box-shadow: none; }
+.glide-bar > button.on { border-bottom-color: transparent; background: none; }
+.side-tabs.glide-bar > button.on:hover { background: rgba(237, 237, 237, 0.05); }
+
+/* a press gives a little and springs back on release */
+.seg button, .tabs button, .preset, .source, .recent-item, .style-card, .swatch, .pos-grid button, .menu-item, .opt, .side-tabs button {
+  transition-property: background-color, color, border-color, box-shadow, transform;
+  transition-duration: var(--fast), var(--fast), var(--fast), var(--fast), 420ms;
+  transition-timing-function: var(--ease), var(--ease), var(--ease), var(--ease), var(--spring);
+}
+.btn { transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease), opacity var(--fast) var(--ease), transform 420ms var(--spring); }
+.btn:active:not(:disabled), .play:active { transform: scale(0.96); transition-duration: var(--fast), var(--fast), var(--fast), var(--fast), 90ms; }
+.seg button:active, .tabs button:active, .preset:active, .side-sub button:active, .pos-grid button:active:not(:disabled), .side-tabs button:active { transform: scale(0.94); transition-duration: 90ms; }
+.source:active, .recent-item:active, .style-card:active, .swatch:active { transform: scale(0.98); transition-duration: 90ms; }
+.opt:active { background: rgba(255, 255, 255, 0.07); }
+.play { transition: background-color var(--fast) var(--ease), transform 420ms var(--spring); }
+
+/* switches: the knob stretches while held and springs across */
+.switch span::after { transition: transform 360ms var(--spring), width 200ms var(--ease); }
+.switch:active span::after { width: 18px; }
+.switch:active input:checked + span::after { transform: translateX(12px); }
+.opt .switch { transition: background-color var(--mid) var(--ease); }
+.opt .switch::after { transition: left 360ms var(--spring), width 200ms var(--ease); }
+.opt.tog:active .switch::after { width: 20px; }
+.opt.tog.on:active .switch::after { left: 12px; }
+
+/* windows: the page dims and blurs, the window rises from slightly smaller */
+.modal-bg { backdrop-filter: blur(6px); animation: fade 240ms var(--ease) both; }
+.modal { animation: sheet-in 380ms var(--glide) both; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(14px) scale(0.965); } to { opacity: 1; transform: none; } }
+.modal-bg.closing, .modal-bg.closing .modal, .toast.closing { animation: none; }
+.modal .done > :first-child { display: inline-block; animation: done-pop 520ms var(--spring) 60ms both; font-size: 32px; }
+@keyframes done-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+
+/* messages come up from the bottom and the newest replaces the last */
+.toast { animation: toast-in 420ms var(--spring) both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(18px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+/* menus open from their button */
+.menu-pop:not([hidden]) { transform-origin: top right; animation: menu-in 240ms var(--glide) both; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.95); } to { opacity: 1; transform: none; } }
+
+/* "More" folds open and closed instead of jumping */
+details.more::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 320ms var(--glide), opacity 220ms var(--ease), content-visibility 320ms allow-discrete; }
+details.more[open]::details-content { block-size: auto; opacity: 1; }
+details.more > summary::after { transition: transform 320ms var(--spring); }
+
+/* recent recordings come in one after another */
+.recent-item { animation: rise var(--slow) var(--glide) backwards; }
+.recent-item:nth-child(2) { animation-delay: 30ms; } .recent-item:nth-child(3) { animation-delay: 60ms; }
+.recent-item:nth-child(4) { animation-delay: 90ms; } .recent-item:nth-child(n+5) { animation-delay: 120ms; }
+
+/* opening the editor: the side panel and timeline settle after the picture */
+.editor .side { animation: side-in 420ms var(--glide) 40ms both; }
+@keyframes side-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+.editor .timeline-wrap { animation: fade 360ms var(--ease) 80ms both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-bg { backdrop-filter: none; }
+  details.more::details-content { transition: none; }
+}

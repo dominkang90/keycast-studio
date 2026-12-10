@@ -11,6 +11,7 @@ import { startRecording } from './recording.js';
 import { PRESETS, presetOf } from './presets.js';
 import { stopEditor, openEditor } from './editor.js';
 import { T } from '../lib/i18n.js';
+import { glide, flipSwitch } from './motion.js';
 // ------------------------------------------------------------------ home
 export async function loadDevices() {
   try {
@@ -88,7 +89,7 @@ export function renderHome(projects) {
   drawSources();
 
   const kindTabs = h('div', { class: 'tabs' });
-  const drawTabs = () => kindTabs.replaceChildren(
+  let drawTabs = () => kindTabs.replaceChildren(
     ...[['screen', T('전체 화면')], ['window', T('창')]].map(([k, n]) => h('button', { class: state.sourceKind === k ? 'on' : '', onclick: () => {
       state.sourceKind = k;
       const first = state.sources.find((s) => s.kind === k);
@@ -96,6 +97,8 @@ export function renderHome(projects) {
       drawTabs();
       drawSources();
     } }, n)));
+  const drawTabsGlide = drawTabs;
+  drawTabs = () => { drawTabsGlide(); glide(kindTabs, 'source-kind'); };
   drawTabs();
 
   const micOptions = [{ id: '', name: T('사용 안 함') }, { id: 'default', name: T('기본 마이크') },
@@ -115,7 +118,9 @@ export function renderHome(projects) {
       class: `preset${cur?.id === p.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(cur?.id === p.id),
       onclick: () => { Object.assign(o, p.options); openChip = null; changed(); },
     }, p.name)));
+    glide(presetRow, 'presets');
   }
+  const lastSwitches = new Map();
   function drawChips() {
     const micName = (micOptions.find((m) => m.id === (o.micId || '')) || micOptions[1] || micOptions[0]).name;
     const camName = (camOptions.find((c) => c.id === (o.webcamId || '')) || camOptions[0]).name;
@@ -136,6 +141,13 @@ export function renderHome(projects) {
       isDesktop && state.info?.ffmpeg ? toggle('hideCursor', o.hideCursor !== false, T('🖱 부드러운 커서'), T('전체 화면 녹화에서만. 편집 화면에서 크고 부드러운 커서를 대신 그려 넣습니다'), true) : null,
       toggle('countdown', !!o.countdown, T('⏱ 3초 뒤 시작'), T('3초 카운트다운')),
     ].filter(Boolean));
+    // The rows are drawn again on every change: slide the knob of a switch that just flipped.
+    for (const el of chipRow.querySelectorAll('.opt.tog')) {
+      const on = el.classList.contains('on');
+      const was = lastSwitches.get(el.title);
+      if (was !== undefined && was !== on) flipSwitch(el.querySelector('.switch'), on);
+      lastSwitches.set(el.title, on);
+    }
     chipDetail.replaceChildren(
       openChip === 'mic' ? selectField(T('마이크 (자막을 만들 목소리)'), o.micId, micOptions, (v) => { o.micId = v; openChip = null; changed(); }) : '',
       openChip === 'cam' ? selectField(T('웹캠 (얼굴 말풍선)'), o.webcamId, camOptions, (v) => { o.webcamId = v; openChip = null; changed(); }) : '',

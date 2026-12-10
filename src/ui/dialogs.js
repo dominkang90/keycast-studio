@@ -11,6 +11,7 @@ import { store, state, shortcuts, savedLook, loadExtensions, setExtensionEnabled
 import { keyPanel } from './key-panel.js';
 import { showHome } from './home.js';
 import { T } from '../lib/i18n.js';
+import { fadeOutCopy, reduced, GLIDE } from './motion.js';
 /** Settings for the live key display, with a moving sample. */
 export function openKeyStyle() {
   const look = savedLook();
@@ -88,17 +89,42 @@ export function openShortcuts() {
   document.body.append(bg);
 }
 
+// A window whose content changes (choices → progress → done) grows or shrinks to it smoothly.
+// Small changes (typing in a box that grows) follow at once.
+const sizeWatch = new ResizeObserver((entries) => {
+  for (const { target: m } of entries) {
+    const h = m.offsetHeight;
+    const last = m.lastHeight;
+    if (m.sizing) continue;
+    m.lastHeight = h;
+    if (last === undefined || reduced() || Math.abs(h - last) < 24 || !m.isConnected) continue;
+    m.sizing = true;
+    const overflow = m.style.overflow;
+    m.style.overflow = 'hidden';
+    const anim = m.animate([{ height: `${last}px` }, { height: `${h}px` }], { duration: 300, easing: GLIDE });
+    anim.onfinish = anim.oncancel = () => { m.sizing = false; m.style.overflow = overflow; m.lastHeight = m.offsetHeight; };
+  }
+});
+
 // Windows over the page behave like dialogs: focus moves in, Tab stays inside, Esc closes,
 // and focus returns to the button that opened them.
-export const topModal = () => [...document.querySelectorAll('.modal-bg')].pop();
+export const topModal = () => [...document.querySelectorAll('.modal-bg:not(.closing)')].pop();
 new MutationObserver((changes) => {
   for (const c of changes) {
     for (const n of c.addedNodes) {
-      if (!n.classList?.contains('modal-bg')) continue;
+      if (!n.classList?.contains('modal-bg') || n.classList.contains('closing')) continue;
+      const m = n.querySelector(':scope > .modal');
+      if (m && !m.classList.contains('maker')) sizeWatch.observe(m);
       n.returnTo = document.activeElement;
       requestAnimationFrame(() => n.querySelector('.modal select, .modal input, .modal button')?.focus({ preventScroll: true }));
     }
-    for (const n of c.removedNodes) if (n.classList?.contains('modal-bg') && n.returnTo?.isConnected) n.returnTo.focus({ preventScroll: true });
+    for (const n of c.removedNodes) {
+      if (!n.classList?.contains('modal-bg') || n.classList.contains('closing')) continue;
+      // A copy fades and sinks away, so closing does not feel like a cut.
+      fadeOutCopy(n, [{ opacity: 1 }, { opacity: 0 }], 200)?.querySelector('.modal')
+        ?.animate([{ transform: 'none' }, { transform: 'translateY(8px) scale(0.97)' }], { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+      if (n.returnTo?.isConnected) n.returnTo.focus({ preventScroll: true });
+    }
   }
 }).observe(document.body, { childList: true });
 window.addEventListener('keydown', (e) => {

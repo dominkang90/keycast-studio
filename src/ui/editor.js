@@ -18,6 +18,7 @@ import { applyBackground, readExtension } from '../lib/extensions.js';
 import { keyPanel } from './key-panel.js';
 import { showHome } from './home.js';
 import { openShortcuts } from './dialogs.js';
+import { glide, slideIn } from './motion.js';
 import { OFFICIAL_EXTENSIONS } from '../lib/official-extensions.js';
 import { T } from '../lib/i18n.js';
 // ------------------------------------------------------------------ editor
@@ -141,7 +142,18 @@ export async function openEditor(id, preloaded) {
   ];
   const groupOf = (tab) => groups.find((g) => g[3].includes(tab)) || groups[0];
   ed.lastTab = ed.lastTab || {};
-  const openTab = (k) => { ed.tab = k; ed.lastTab[groupOf(k)[0]] = k; drawTabs(); drawPanel(); };
+  // Panels slide in from the side of their tab (all tabs in one row, group by group).
+  const order = groups.flatMap((g) => g[3]);
+  const openTab = (k) => {
+    if (k === ed.tab) return;
+    const dir = Math.sign(order.indexOf(k) - order.indexOf(ed.tab));
+    const newGroup = groupOf(k) !== groupOf(ed.tab);
+    ed.tab = k; ed.lastTab[groupOf(k)[0]] = k;
+    drawTabs(); drawPanel();
+    sideBody.scrollTop = 0;
+    slideIn(sideBody, dir);
+    if (newGroup) slideIn(sideSub, dir);
+  };
   const drawTabs = () => {
     const cur = groupOf(ed.tab);
     ed.lastTab[cur[0]] = ed.tab;
@@ -151,6 +163,8 @@ export async function openEditor(id, preloaded) {
       const [, ic, n] = tabs.find((x) => x[0] === k);
       return h('button', { class: ed.tab === k ? 'on' : '', role: 'tab', 'aria-selected': String(ed.tab === k), onclick: () => openTab(k) }, `${ic} ${n}`);
     }));
+    glide(sideTabs, 'side-tabs', { bar: true });
+    glide(sideSub, 'side-sub');
     // The timeline shows the rows in use, and the one this panel works on.
     // (the timeline exists once the editor is built)
     try { timeline.setFocus({ clip: 'speed', zoom: 'zoom', notes: 'notes', audio: 'audio', keys: 'keys', subs: 'subs' }[ed.tab] || null); } catch { /* not built yet */ }
@@ -388,7 +402,7 @@ export async function openEditor(id, preloaded) {
   };
 
   ed.onKey = (e) => {
-    if (e.target.closest?.('input, textarea, select') || document.querySelector('.modal-bg')) return;
+    if (e.target.closest?.('input, textarea, select') || document.querySelector('.modal-bg:not(.closing)')) return;
     // a focused button or swatch takes Space and Enter itself
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button, [role="button"]')) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }

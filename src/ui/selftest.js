@@ -55,6 +55,14 @@ function talkPauseWav(parts, rate = 16000) {
 
 export async function selfTest() {
   const api = window.keycast;
+  // Screenshots show the settled screen, not the middle of a slide or fade.
+  // Finish the motions, then let two frames paint so the picture shows where things end up.
+  const shot = async (name) => {
+    for (const a of document.getAnimations()) { try { a.finish(); } catch { /* endless */ } }
+    await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 120); });
+    await sleep(60);
+    return api.selftestShot(name);
+  };
   let failed = false;
   const ok = (name, cond, extra = '') => {
     if (!cond) failed = true;
@@ -65,7 +73,7 @@ export async function selfTest() {
     await waitFor(() => state.sources.length, 15000);
     ok('sources listed', state.sources.length > 0, `${state.sources.length} (${state.sources.filter((s) => s.kind === 'screen').length} screens)`);
     ok('input hook loaded', !!state.info?.inputHook);
-    await api.selftestShot('home');
+    await shot('home');
     // v2.5: the small start window and back, and the tray icon.
     const wasCompact = store.get('compact', false);
     store.set('compact', true);
@@ -73,7 +81,7 @@ export async function selfTest() {
     await waitFor(() => document.querySelector('.compact-home .hero-rec') && window.innerWidth < 500, 5000);
     ok('small start window', !!document.querySelector('.compact-home .hero-rec') && window.innerWidth < 500, `${window.innerWidth}x${window.innerHeight}`);
     await sleep(300);
-    await api.selftestShot('compact');
+    await shot('compact');
     store.set('compact', false);
     await showHome();
     await waitFor(() => document.querySelector('.card.hero') && window.innerWidth > 900, 5000);
@@ -86,7 +94,7 @@ export async function selfTest() {
     await startRecording();
     ok('recording started', !!state.recorder?.startEpoch);
     await sleep(600);
-    await api.selftestShot('toolbar');
+    await shot('toolbar');
     await sleep(3200);
     await stopRecording();
     await waitFor(() => state.editor, 15000);
@@ -124,7 +132,7 @@ export async function selfTest() {
     ok('auto zoom', p.zooms.length >= 1, p.zooms.map((z) => `${z.start.toFixed(2)}-${z.end.toFixed(2)}`).join(','));
     ed.screen.currentTime = 1.5;
     await sleep(700);
-    await api.selftestShot('editor');
+    await shot('editor');
 
     const formats = exportFormats();
     ok('export formats', formats.length > 0, formats.map((f) => f.mime).join(' | '));
@@ -194,7 +202,7 @@ export async function selfTest() {
     }
     ed.screen.currentTime = 0.9;
     await sleep(700);
-    await api.selftestShot('editor2');
+    await shot('editor2');
     {
       const format = formats[0];
       const writer = await platform.writerForPath(await api.selftestPath(`edited.${format.ext}`));
@@ -254,7 +262,7 @@ export async function selfTest() {
             await sleep(30);
             // open every "More" fold so the folded controls are drawn too
             document.querySelectorAll('.side-body details.more').forEach((d) => { d.open = true; });
-            if (sel === (picks[name] || [null]).slice(-1)[0]) await api.selftestShot(`panel-${drawn.length}`);
+            if (sel === (picks[name] || [null]).slice(-1)[0]) await shot(`panel-${drawn.length}`);
             drawn.push(`${name}:${document.querySelector('.side-body').children.length}`);
           }
         }
@@ -265,23 +273,23 @@ export async function selfTest() {
       openKeyStyle();
       openShortcuts();
       await sleep(400);
-      const modals = document.querySelectorAll('.modal-bg').length;
-      await api.selftestShot('modals');
-      document.querySelectorAll('.modal-bg .btn.primary').forEach((b) => b.click());
+      const modals = document.querySelectorAll('.modal-bg:not(.closing)').length;
+      await shot('modals');
+      document.querySelectorAll('.modal-bg:not(.closing) .btn.primary').forEach((b) => b.click());
       ok('settings windows open', modals === 2 && !errors.length, errors.join(' | '));
       // the export window draws real controls for every file type
       [...document.querySelectorAll('.topbar button')].find((b) => b.textContent.includes(T('내보내기'))).click();
       await sleep(300);
       const shown = [];
       for (const id of ['mp4', 'webm', 'gif']) {
-        const s = document.querySelector('.modal select');
+        const s = document.querySelector('.modal-bg:not(.closing) .modal select');
         s.value = id;
         s.dispatchEvent(new Event('change'));
         await sleep(100);
-        const m = document.querySelector('.modal');
+        const m = document.querySelector('.modal-bg:not(.closing) .modal');
         shown.push(`${id}:${m.querySelectorAll('select, .seg, .switch').length}${m.innerText.includes('[object') ? '!' : ''}`);
       }
-      document.querySelector('.modal-bg .actions .btn').click();
+      document.querySelector('.modal-bg:not(.closing) .actions .btn').click();
       ok('export window controls', shown.every((x) => !x.includes('!') && Number(x.split(':')[1]) >= 3), shown.join(' '));
       const on = await platform.toggleKeys({ overlay: liveOverlaySettings(), shortcut: shortcuts().keys });
       await sleep(800);
@@ -315,7 +323,7 @@ export async function selfTest() {
     await waitFor(() => ed2?.screen.readyState >= 2, 15000);
     ok('outside video opens in the editor', !!ed2 && ed2.project.source.kind === 'file' && ed2.screen.readyState >= 2 && ed2.project.durationMs > 1000,
       ed2 ? `${ed2.project.name} ${ed2.screen.videoWidth}x${ed2.screen.videoHeight} ${ed2.project.durationMs}ms` : 'no editor');
-    await api.selftestShot('imported');
+    await shot('imported');
     const importedId = ed2?.project.id;
     stopEditor();
     if (importedId) await platform.deleteProject(importedId).catch(() => {});

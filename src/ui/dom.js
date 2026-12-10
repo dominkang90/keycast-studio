@@ -3,6 +3,7 @@
 import { isDesktop } from '../lib/platform.js';
 import { withIcon } from '../lib/icons.js';
 import { T, lang, LANGS, setLang } from '../lib/i18n.js';
+import { glide, fadeOutCopy } from './motion.js';
 // ------------------------------------------------------------------ tiny DOM helper
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -58,8 +59,15 @@ export function askConfirm(message, okLabel, danger = true) {
 
 export function toast(msg, error = false) {
   const el = h('div', { class: `toast${error ? ' error' : ''}`, role: error ? 'alert' : 'status' }, msg);
+  // The newest message takes the place of the one before.
+  for (const old of document.querySelectorAll('.toast:not(.closing)')) leaveToast(old);
   document.body.append(el);
-  setTimeout(() => el.remove(), error ? 6000 : 3200);
+  setTimeout(() => leaveToast(el), error ? 6000 : 3200);
+}
+function leaveToast(el) {
+  if (!el.isConnected) return;
+  el.remove();
+  fadeOutCopy(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(0.97)' }], 200);
 }
 
 export const app = document.getElementById('app');
@@ -125,6 +133,7 @@ export function segField(label, value, options, onChange, cols) {
   const wrap = h('div', { class: 'seg', style: cols ? { gridAutoFlow: 'row', gridTemplateColumns: `repeat(${cols}, 1fr)` } : {} });
   const draw = (cur) => {
     wrap.replaceChildren(...options.map((o) => h('button', { class: o.id === cur ? 'on' : '', onclick: () => { onChange(o.id); draw(o.id); } }, o.name)));
+    glide(wrap, `seg:${label}:${options.map((o) => o.id).join(',')}`);
   };
   draw(value);
   return h('div', { class: 'field' }, label ? h('label', {}, label) : null, wrap);
