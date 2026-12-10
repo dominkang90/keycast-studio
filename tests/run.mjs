@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildKeyGroups, visibleGroups, DRAG_LABEL, keepWithoutTyping } from '../src/lib/keys.js';
 import { segments, outDuration, srcToOut, outToSrc, mapCues, cutFade, softenCuts } from '../src/lib/timemap.js';
-import { autoZoomRegions, cameraAt, CursorTrack, viewRect, easeIn, zoomRect, between } from '../src/lib/zoom.js';
+import { autoZoomRegions, zoomCandidates, noZoomReason, cameraAt, CursorTrack, viewRect, easeIn, zoomRect, between } from '../src/lib/zoom.js';
 import { shapeSubtitles, toSRT, toVTT, groupWords, wrapLines, cueWords, SUBTITLE_STYLES } from '../src/lib/subtitles.js';
 import { drawSubtitle, drawClicks, CLICK_EFFECTS, cutPhase, blurViews, motionShutter } from '../src/lib/compositor.js';
 import { HangulComposer, hangulText, jamoForKey } from '../src/lib/hangul.js';
@@ -655,4 +655,40 @@ test('word times from speech recognition shape cues and VTT', () => {
   const long = Array.from({ length: 30 }, (_, i) => w(` 낱말${i}`, i * 0.3, i * 0.3 + 0.25));
   const pieces = shapeSubtitles(groupWords(long));
   assert.ok(pieces.length > 1 && pieces.every((p) => p.text.length <= 40 && p.words[0].start === p.start));
+});
+
+test('auto zoom weighs marks, double clicks, drags and typing in a box', () => {
+  // The "zoom in here" mark wins the middle over a plain click next to it.
+  const mark = autoZoomRegions([{ t: 2, type: 'md', x: 0.2, y: 0.2 }, { t: 2.3, type: 'zm', x: 0.4, y: 0.2 }], 20, 2);
+  assert.equal(mark.length, 1);
+  assert.ok(Math.abs(mark[0].x - 0.36) < 1e-9, `weighted middle ${mark[0].x}`);
+  // A mark outside the work area still counts; a click there does not.
+  const work = { x: 0, y: 0, w: 1, h: 0.97 };
+  assert.equal(autoZoomRegions([{ t: 2, type: 'zm', x: 0.5, y: 0.99 }, { t: 9, type: 'md', x: 0.5, y: 0.99 }], 20, 2, work).length, 1);
+  // A double click is one candidate of weight 2.
+  const dbl = zoomCandidates([{ t: 1, type: 'md', x: 0.3, y: 0.3 }, { t: 1.05, type: 'mu', x: 0.3, y: 0.3 }, { t: 1.2, type: 'md', x: 0.301, y: 0.3 }, { t: 1.25, type: 'mu', x: 0.301, y: 0.3 }]);
+  assert.deepEqual(dbl.map((c) => c.kind), ['double']);
+  // Dragging across selects text: centred between press and release.
+  const drag = zoomCandidates([{ t: 1, type: 'md', x: 0.2, y: 0.5 }, { t: 1.6, type: 'mu', x: 0.5, y: 0.5 }]);
+  assert.equal(drag[0].kind, 'drag');
+  assert.ok(Math.abs(drag[0].x - 0.35) < 1e-9);
+  // Typing after a click keeps the box zoomed until a second after the last key.
+  const keys = [];
+  for (let t = 3; t <= 12; t += 0.4) keys.push({ t, type: 'kd', name: 'A', mods: {} });
+  const typed = autoZoomRegions([{ t: 2.5, type: 'md', x: 0.5, y: 0.4 }, ...keys], 30, 2);
+  assert.equal(typed.length, 1);
+  assert.ok(Math.abs(typed[0].end - 12.8) < 0.01, `ends after typing (${typed[0].end})`);
+  // Same with only typing spans kept (typing itself not saved).
+  const spans = autoZoomRegions([{ t: 2.5, type: 'md', x: 0.5, y: 0.4 }, { t: 3, type: 'ty', end: 11.8 }], 30, 2);
+  assert.ok(Math.abs(spans[0].end - 12.8) < 0.01);
+  // Shortcuts are not typing.
+  assert.equal(zoomCandidates([{ t: 1, type: 'md', x: 0.5, y: 0.5 }, { t: 1.5, type: 'kd', name: 'S', mods: { ctrl: true } }])[0].kind, 'click');
+  // Why nothing was made.
+  assert.equal(noZoomReason([{ t: 1, type: 'kd', name: 'A' }]), 'pointer');
+  assert.equal(noZoomReason([{ t: 1, type: 'mm', x: 0.5, y: 0.5 }]), 'clicks');
+  assert.equal(noZoomReason([{ t: 1, type: 'md', x: 0.5, y: 0.5 }]), null);
+  // Typing spans keep silence cutting away from the typing.
+  const busy = busyTimes([{ t: 2, type: 'ty', end: 6 }], 0.5);
+  assert.equal(busy.length, 1);
+  assert.ok(busy[0][0] <= 1.5 && busy[0][1] >= 6.5);
 });

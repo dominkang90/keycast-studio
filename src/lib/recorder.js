@@ -316,8 +316,16 @@ export class Recorder {
       const events = [];
       const recordTyping = !!this.opts.recordTyping;
       let kindBefore = null;
+      let typing = null; // when typing is not kept: only when it happened, as spans ('ty')
       for (const ev of rawEvents) {
-        if (!recordTyping && !keepWithoutTyping(ev)) continue;
+        if (!recordTyping && !keepWithoutTyping(ev)) {
+          const tt = ev.type === 'kd' ? this.toProjectTime(ev.t) : null;
+          if (tt === null || tt < 0 || tt > duration) continue;
+          // Auto zoom keeps an input box zoomed while it is typed in; the keys themselves stay out.
+          if (typing && tt - typing.end < 1.5) typing.end = Math.round(tt * 1000) / 1000;
+          else { typing = { type: 'ty', t: Math.round(tt * 1000) / 1000, end: Math.round(tt * 1000) / 1000 }; events.push(typing); }
+          continue;
+        }
         let t = this.toProjectTime(ev.t);
         // The pointer kind shown when the picture starts is reported a moment earlier: keep the
         // latest one from before the start, at the very beginning.

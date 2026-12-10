@@ -67,7 +67,13 @@ export function findSilences(samples, rate, { minGap = 1, pad = 0.25, offset = 0
 
 /** Times with something happening on screen, each widened by `margin` seconds and merged. */
 export function busyTimes(events, margin = 0.6) {
-  const times = (events || []).filter((e) => e.type === 'kd' || e.type === 'md' || e.type === 'wh' || e.type === 'mm').map((e) => e.t).sort((a, b) => a - b);
+  const times = [];
+  for (const e of events || []) {
+    if (e.type === 'kd' || e.type === 'md' || e.type === 'wh' || e.type === 'mm' || e.type === 'zm') times.push(e.t);
+    // Typing kept only as spans (the keys themselves were not saved): busy all the way through.
+    else if (e.type === 'ty') for (let t = e.t; t <= (e.end ?? e.t); t += margin) times.push(t);
+  }
+  times.sort((a, b) => a - b);
   const out = [];
   for (const t of times) {
     const last = out[out.length - 1];

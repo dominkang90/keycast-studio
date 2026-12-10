@@ -32,6 +32,8 @@ window.keycast?.onLiveInput((ev) => {
   }
   if (ev.type === 'md') { holding = true; if (here) { pointer = { x: ev.x, y: ev.y }; clicks.push({ t, x: ev.x, y: ev.y }); if (clicks.length > 30) clicks.shift(); } }
   if (ev.type === 'mu') holding = false;
+  // The "zoom in here" mark shows as a ring, so the press is seen to have worked.
+  if (ev.type === 'zm' && here) { clicks.push({ t, x: ev.x, y: ev.y }); if (clicks.length > 30) clicks.shift(); }
   if (ev.type === 'wh' && here) { scrolls.push({ t, x: ev.x, y: ev.y, rotation: ev.rotation }); if (scrolls.length > 30) scrolls.shift(); }
   events.push({ ...ev, t });
   // Keep the last minute only.

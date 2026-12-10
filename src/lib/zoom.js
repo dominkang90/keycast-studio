@@ -12,33 +12,97 @@ export function clicksOf(events) {
   return events.filter((e) => e.type === 'md' && e.x !== null && e.x !== undefined && e.x >= 0 && e.x <= 1 && e.y >= 0 && e.y <= 1);
 }
 
+const onScreen = (e) => e.x !== null && e.x !== undefined && e.x >= 0 && e.x <= 1 && e.y >= 0 && e.y <= 1;
+const TEXT_KEYS = new Set(['Space', 'Backspace', 'Delete', 'Enter', 'Tab']);
+/** A key press that types text (not a shortcut, not a lone modifier). */
+function typedKey(e) {
+  if (e.type !== 'kd' || e.modifier) return false;
+  const m = e.mods || {};
+  if (m.ctrl || m.alt || m.meta) return false;
+  return e.hangul || TEXT_KEYS.has(e.name) || String(e.name || '').length === 1;
+}
+
+/** Spans of typing: from recorded keys, or the 'ty' spans kept when typing itself is not saved. */
+function typingSpans(events) {
+  const spans = [];
+  for (const e of events) {
+    if (e.type === 'ty') { spans.push({ t: e.t, end: e.end ?? e.t }); continue; }
+    if (!typedKey(e)) continue;
+    const last = spans[spans.length - 1];
+    if (last && e.t - last.end < 1.5) last.end = Math.max(last.end, e.t);
+    else spans.push({ t: e.t, end: e.t });
+  }
+  return spans.sort((a, b) => a.t - b.t);
+}
+
 /**
- * Build zoom regions around clicks: nearby clicks share one region. `work` (normalised) is the part
- * of the screen apps use; clicks outside it (taskbar, menu bar, dock) switch apps and do not zoom.
+ * What the pointer did, as zoom candidates with a weight:
+ *  mark 4 (the "zoom in here" shortcut), type 2.5 (a click followed by typing: the box is
+ *  zoomed while typed in), double 2, drag 1.5 (selecting text, moving something), click 1.
+ * `work` (normalised) is the part of the screen apps use; clicks outside it (taskbar, menu bar,
+ * dock) switch apps and do not zoom. Marks always count.
+ */
+export function zoomCandidates(events, work = null) {
+  const inWork = (c) => !work || (c.x >= work.x - 0.002 && c.x <= work.x + work.w + 0.002 && c.y >= work.y - 0.002 && c.y <= work.y + work.h + 0.002);
+  const sorted = [...events].sort((a, b) => a.t - b.t);
+  const typing = typingSpans(sorted);
+  const downs = sorted.filter((e) => e.type === 'md');
+  const out = [];
+  for (const e of sorted) {
+    if (e.type === 'zm' && onScreen(e)) { out.push({ t: e.t, x: e.x, y: e.y, w: 4, kind: 'mark' }); continue; }
+    if (e.type !== 'md' || !onScreen(e) || !inWork(e)) continue;
+    const prev = out[out.length - 1];
+    // The second press of a double click strengthens the first instead of adding another.
+    if (prev && prev.kind !== 'mark' && e.t - prev.t < 0.45 && Math.hypot(e.x - prev.x, e.y - prev.y) < 0.02) {
+      if (prev.kind === 'click') { prev.kind = 'double'; prev.w = 2; }
+      continue;
+    }
+    const nextDown = downs.find((d) => d.t > e.t)?.t ?? Infinity;
+    const up = sorted.find((u) => u.type === 'mu' && u.t >= e.t && u.t <= nextDown && onScreen(u));
+    const c = { t: e.t, x: e.x, y: e.y, w: 1, kind: 'click' };
+    if (up && up.t - e.t > 0.15 && Math.hypot(up.x - e.x, up.y - e.y) > 0.03) {
+      Object.assign(c, { kind: 'drag', w: 1.5, x: (e.x + up.x) / 2, y: (e.y + up.y) / 2, end: up.t });
+    }
+    // Typing that starts soon after the click and before the next one: an input box.
+    const typed = typing.find((s) => s.t >= e.t - 0.05 && s.t - e.t < 1.5 && s.t < nextDown);
+    if (typed && c.kind !== 'drag') Object.assign(c, { kind: 'type', w: 2.5, end: typed.end });
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Build zoom regions from what the pointer did: nearby candidates share one region, centred on
+ * their weighted middle, so a double click or an input box outweighs a stray click nearby.
  */
 export function autoZoomRegions(events, duration, scale = ZOOM_DEFAULTS.scale, work = null) {
-  const inWork = (c) => !work || (c.x >= work.x - 0.002 && c.x <= work.x + work.w + 0.002 && c.y >= work.y - 0.002 && c.y <= work.y + work.h + 0.002);
-  const clicks = clicksOf(events).filter(inWork);
   const regions = [];
   const lead = 0.7;
   const tail = 2.2;
-  for (const c of clicks) {
+  for (const c of zoomCandidates(events, work)) {
     const last = regions[regions.length - 1];
     const start = Math.max(0, c.t - lead);
-    const end = Math.min(duration, c.t + tail);
+    // While typing, stay a moment after the last key; otherwise the usual time after the click.
+    const end = Math.min(duration, Math.max(c.t + tail, c.end !== undefined ? c.end + (c.kind === 'type' ? 1 : tail) : 0));
     const far = last ? Math.hypot(c.x - last._cx, c.y - last._cy) > 0.45 : true;
     if (last && start <= last.end + 0.8 && !far) {
       last.end = Math.max(last.end, end);
-      last._n += 1;
-      last._cx += (c.x - last._cx) / last._n;
-      last._cy += (c.y - last._cy) / last._n;
+      last._w += c.w;
+      last._cx += ((c.x - last._cx) * c.w) / last._w;
+      last._cy += ((c.y - last._cy) * c.w) / last._w;
     } else {
-      regions.push({ id: newId(), start, end, scale, auto: true, _cx: c.x, _cy: c.y, _n: 1 });
+      regions.push({ id: newId(), start, end, scale, auto: true, _cx: c.x, _cy: c.y, _w: c.w });
     }
   }
   return regions
     .filter((r) => r.end - r.start > 0.5)
     .map((r) => ({ id: r.id, start: r.start, end: r.end, scale: r.scale, auto: true, x: r._cx, y: r._cy }));
+}
+
+/** Why auto zoom made nothing, for the message under the button: 'pointer', 'clicks', or null. */
+export function noZoomReason(events, work = null) {
+  if (!events.some((e) => (e.type === 'mm' || e.type === 'md' || e.type === 'zm') && onScreen(e))) return 'pointer';
+  return zoomCandidates(events, work).length ? null : 'clicks';
 }
 
 export class CursorTrack {

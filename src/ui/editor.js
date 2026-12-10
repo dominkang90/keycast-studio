@@ -2,7 +2,7 @@
 
 import { platform, isDesktop } from '../lib/platform.js';
 import { buildKeyGroups, KEY_DEFAULTS } from '../lib/keys.js';
-import { clicksOf, CursorTrack, autoZoomRegions, newId } from '../lib/zoom.js';
+import { clicksOf, CursorTrack, autoZoomRegions, noZoomReason, newId } from '../lib/zoom.js';
 import { renderFrame, projectOutputSize, BACKGROUNDS, WALLPAPERS, CURSOR_STYLES, CLICK_EFFECTS, MOTION_PRESETS, NOTE_TYPES, CUT_TRANSITIONS, defaultSettings, newNote, noteRect } from '../lib/compositor.js';
 import { Timeline, fmt, listOfKind } from '../lib/timeline.js';
 import { transcribe, decodeAudio, MODELS, LANGUAGES } from '../lib/transcribe.js';
@@ -13,7 +13,7 @@ import { exportPace } from '../lib/export-health.js';
 import { setLabel } from '../lib/icons.js';
 import { segments, outDuration, srcToOut, segIndexAt, mapCues, syncAudios } from '../lib/timemap.js';
 import { h, toast, app, mount, topbar, inlineSwitch, rangeField, selectField, segField, colorField, positionField, formatBytes, safeFileName, more, askConfirm } from './dom.js';
-import { store, state, loadExtensions, extensionItems } from './state.js';
+import { store, state, loadExtensions, extensionItems, shortcuts } from './state.js';
 import { applyBackground, readExtension } from '../lib/extensions.js';
 import { keyPanel } from './key-panel.js';
 import { showHome } from './home.js';
@@ -580,9 +580,14 @@ export async function openEditor(id, preloaded) {
             timeline.select(null);
             markDirty();
             drawPanel();
-            toast(T('클릭 기준 줌 {0}개', project.zooms.length));
+            const made = project.zooms.filter((z) => z.auto).length;
+            const why = made ? null : noZoomReason(project.events, project.source?.work);
+            if (why === 'clicks') toast(T('작업 화면 안에서 클릭하거나 "여기 확대" 단축키를 누른 곳이 없어 자동 줌을 만들지 않았습니다.'));
+            else if (why === 'pointer') toast(T('마우스 위치 기록이 없어 자동 줌을 만들지 않았습니다.'));
+            else toast(T('클릭 기준 줌 {0}개', project.zooms.length));
           } }, T('↻ 클릭 기준으로 다시 만들기')),
           h('div', { class: 'small muted', style: { marginTop: '8px' } }, T('줌 구간 {0}개 · 줌 줄을 더블클릭하면 추가, 끌어서 옮기기·늘리기, 선택 후 Delete로 삭제', project.zooms.length)),
+          h('div', { class: 'small muted', style: { marginTop: '4px' } }, T('녹화 중 {0}을 누르면 그 자리를 꼭 확대합니다. 입력란을 클릭하고 글을 치면 치는 동안 확대해 둡니다.', shortcuts().zoom.replace('Super', 'Win'))),
           more('zoom', [
             inlineSwitch(T('확대 중 커서 따라가기'), s.zoom.follow, (v) => { s.zoom.follow = v; markDirty(); }),
             rangeField(T('확대 배율 (새로 만들 때)'), s.zoom.scale, 1.2, 3, 0.1, (v) => { s.zoom.scale = v; markDirty(); }, (v) => `${v.toFixed(1)}×`),

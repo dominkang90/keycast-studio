@@ -166,7 +166,7 @@ export function renderHome(projects) {
     ...warnings,
     h('button', { class: 'btn rec hero-rec', onclick: startRecording }, h('span', { class: 'recdot', style: { animation: 'none', background: '#fff' } }), T('녹화 시작')),
     isDesktop ? h('div', { class: 'keys-line' },
-      [[T('멈추기'), sc.stop], [T('일시정지'), sc.pause], [T('키 기록 멈춤'), sc.keyRec]].map(([label, key]) => h('span', {}, label, ' ', h('code', {}, key.replace('Super', 'Win'))))) : null);
+      [[T('멈추기'), sc.stop], [T('일시정지'), sc.pause], [T('키 기록 멈춤'), sc.keyRec], [T('여기 확대'), sc.zoom]].map(([label, key]) => h('span', {}, label, ' ', h('code', {}, key.replace('Super', 'Win'))))) : null);
   drawPresets();
   drawChips();
 

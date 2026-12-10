@@ -569,6 +569,17 @@ function dropShortcutEvents(accel) {
   input.events = input.events.filter((_ev, i) => !drop.has(i));
 }
 
+// "Zoom in here": marks the pointer position now. The editor's auto zoom treats it as the
+// strongest reason to zoom. A second press within half a second counts once.
+let lastMark = 0;
+function markZoom() {
+  const now = Date.now();
+  if (now - lastMark < 500) return;
+  lastMark = now;
+  const p = cursorPoint();
+  pushEvent({ t: now, type: 'zm', x: p.x, y: p.y });
+}
+
 // Held only while recording, so other programs keep these keys the rest of the time.
 let heldShortcuts = [];
 function unregisterShortcuts() {
@@ -580,13 +591,14 @@ function unregisterShortcuts() {
 function registerShortcuts(sc = {}) {
   unregisterShortcuts();
   const result = {};
-  for (const [command, fallback, key] of [['stop', 'Alt+Shift+S', 'stop'], ['toggle-pause', 'Alt+Shift+P', 'pause'], ['toggle-keys', 'Alt+Shift+K', 'keys'], ['toggle-keyrec', 'Alt+Shift+L', 'keyRec']]) {
+  for (const [command, fallback, key] of [['stop', 'Alt+Shift+S', 'stop'], ['toggle-pause', 'Alt+Shift+P', 'pause'], ['toggle-keys', 'Alt+Shift+K', 'keys'], ['toggle-keyrec', 'Alt+Shift+L', 'keyRec'], ['mark-zoom', 'Alt+Shift+Z', 'zoom']]) {
     const accel = sc[key] || fallback;
     let ok = false;
     try {
       ok = globalShortcut.register(accel, () => {
         dropShortcutEvents(accel);
-        if (command === 'toggle-keys') toggleLiveKeys();
+        if (command === 'mark-zoom') markZoom();
+        else if (command === 'toggle-keys') toggleLiveKeys();
         else if (command === 'toggle-keyrec') toggleKeyRecording();
         else studio?.webContents.send('recorder:command', command);
       });
