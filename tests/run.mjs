@@ -12,6 +12,7 @@ import { drawSubtitle, drawClicks, CLICK_EFFECTS, cutPhase, blurViews, motionShu
 import { HangulComposer, hangulText, jamoForKey } from '../src/lib/hangul.js';
 import { readExtension, applyBackground, EXAMPLE_EXTENSION } from '../src/lib/extensions.js';
 import { findSilences, busyTimes } from '../src/lib/silence.js';
+import { fastHealthAfter, fastSkipped, exportPace } from '../src/lib/export-health.js';
 
 const require = createRequire(import.meta.url);
 const { patchWebmDuration, locateInfo } = require('../electron/webm.cjs');
@@ -511,6 +512,26 @@ test('zoom feels start at 0 and end at 1; spring goes past', () => {
   }
   assert.ok(easeIn(0.3, 'quick') > easeIn(0.3, 'smooth'));
   assert.ok(Math.max(...[0.5, 0.6, 0.7, 0.8, 0.9].map((k) => easeIn(k, 'spring'))) > 1.05);
+});
+
+test('export: a failed fast route is skipped for 3, 6, 12, then 14 days; a success forgets it', () => {
+  const day = 864e5;
+  let e = null;
+  const gaps = [];
+  for (let i = 0; i < 5; i++) { e = fastHealthAfter(e, false, 0); gaps.push(e.until / day); }
+  assert.deepEqual(gaps, [3, 6, 12, 14, 14]);
+  assert.equal(fastSkipped(e, 13 * day), true);
+  assert.equal(fastSkipped(e, 14 * day), false);
+  assert.equal(fastSkipped(null, 0), false);
+  assert.equal(fastHealthAfter(e, true, 0), null);
+});
+
+test('export: speed and time left appear once there is enough to tell', () => {
+  assert.equal(exportPace(0.01, 60, 10), null);
+  assert.equal(exportPace(0.5, 60, 1), null);
+  const p = exportPace(0.5, 60, 10); // 30 s of video in 10 s
+  assert.equal(p.speed, 3);
+  assert.equal(p.left, 10);
 });
 
 test('every interface text has an English translation', async () => {

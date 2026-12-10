@@ -628,4 +628,7 @@ export default {
   "⬇️ 자동 업데이트: 켬": "⬇️ Automatische updates: aan",
   "⬇️ 자동 업데이트: 끔": "⬇️ Automatische updates: uit",
   "화면 기록 권한이 없어 화면 목록을 읽지 못했습니다. 시스템 설정 → 개인정보 보호 및 보안 → 화면 기록에서 KeyCast Studio를 켜고(이미 켜져 있으면 껐다가 다시 켜고) 앱을 다시 여세요.": "De lijst met schermen kon niet worden gelezen omdat schermopname niet is toegestaan. Zet in Systeeminstellingen → Privacy en beveiliging → Schermopname KeyCast Studio aan (staat het al aan: zet het uit en weer aan) en open de app opnieuw.",
+  "{0}배속": "{0}× snelheid",
+  "남은 시간 {0}": "nog {0}",
+  "재생하면서 다시 저장 중": "opnieuw opslaan tijdens het afspelen",
 };

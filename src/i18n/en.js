@@ -675,4 +675,7 @@ export default {
   "⬇️ 자동 업데이트: 켬": "⬇️ Automatic updates: on",
   "⬇️ 자동 업데이트: 끔": "⬇️ Automatic updates: off",
   "화면 기록 권한이 없어 화면 목록을 읽지 못했습니다. 시스템 설정 → 개인정보 보호 및 보안 → 화면 기록에서 KeyCast Studio를 켜고(이미 켜져 있으면 껐다가 다시 켜고) 앱을 다시 여세요.": "The list of screens could not be read because Screen Recording is not allowed. In System Settings → Privacy & Security → Screen Recording, turn KeyCast Studio on (if it is already on, turn it off and on again), then open the app again.",
+  "{0}배속": "{0}× speed",
+  "남은 시간 {0}": "{0} left",
+  "재생하면서 다시 저장 중": "saving again by playing the recording",
 };

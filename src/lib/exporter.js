@@ -7,6 +7,7 @@ import { renderFrame, projectOutputSize, preloadImages } from './compositor.js';
 import { segments, outDuration, outToSrc, srcToOut, syncAudios, cutFade, softenCuts } from './timemap.js';
 import { Input, UrlSource, ALL_FORMATS, VideoSampleSink, AudioBufferSink } from 'mediabunny';
 import { T } from './i18n.js';
+import { fastHealthAfter, fastSkipped } from './export-health.js';
 
 export function exportFormats() {
   const can = (m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m);
@@ -65,7 +66,20 @@ export async function exportVideo(o) {
     if (fast) {
       audioCtx.close().catch(() => {});
       release(screen, webcam);
-      return exportFast(o, { W, H, plan, ...fast });
+      try {
+        const file = await exportFast(o, { W, H, plan, ...fast });
+        if (file) rememberFast(true);
+        return file;
+      } catch (err) {
+        // A failed write (a full disk) would fail the same way again; anything else in the
+        // file-reading route is retried by playing the recording, into the same file.
+        if (err?.fromWriter || o.signal?.aborted || !o.writer.reopen) throw err;
+        console.warn('fast export failed, saving by playback instead:', err);
+        rememberFast(false);
+        o.onRoute?.('playback');
+        await o.writer.reopen();
+        return exportVideo({ ...o, fast: false });
+      }
     }
   }
   if (!plan) {
@@ -395,10 +409,68 @@ const FAST_MAX_PIXELS = 2880 * 1800;
 function canExportFast(project, screen, fast) {
   if (typeof window === 'undefined' || !window.VideoDecoder) return false;
   if (!(screen.videoWidth * screen.videoHeight <= FAST_MAX_PIXELS) && fast !== 'force') return false;
+  if (fast !== 'force' && fastSkipped(readFastHealth()[graphicsName()], Date.now())) return false;
   return segments(project).every((g) => Math.abs(g.speed - 1) < 1e-6);
 }
 
 /** Opens the recording (and webcam) for frame-by-frame reading. Throws if the file cannot be read. */
+// ---- remembering a route that failed on this graphics chip
+// After the file-reading route fails, it is skipped on the same graphics chip for 3 days, then
+// 6, 12 and at most 14; the next export after that tries it again, and a success forgets the failures.
+const HEALTH_KEY = 'kc.exportHealth';
+
+let gpu = null;
+/** The graphics chip's name, the key under which failures are kept. */
+function graphicsName() {
+  if (gpu) return gpu;
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext('webgl');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    gpu = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl?.getParameter(gl.RENDERER) || 'unknown');
+  } catch {
+    gpu = 'unknown';
+  }
+  return gpu;
+}
+
+function readFastHealth() {
+  try { return JSON.parse(localStorage.getItem(HEALTH_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+function rememberFast(ok) {
+  try {
+    const all = readFastHealth();
+    const key = graphicsName();
+    const next = fastHealthAfter(all[key], ok, Date.now());
+    if (next) all[key] = next; else if (key in all) delete all[key]; else return;
+    localStorage.setItem(HEALTH_KEY, JSON.stringify(all));
+  } catch { /* no storage: nothing is remembered */ }
+}
+
+// The file-reading route gives up when no frame has been made for this long (a decoder or encoder
+// that stopped answering), so the export can go on by playing the recording instead.
+const STALL_MS = 30000;
+
+/** Rejects the race when tick() has not been called for ms; also hands the error to onStall. */
+function watchdog(ms, onStall) {
+  let last = performance.now();
+  let reject;
+  const stalled = new Promise((_, r) => { reject = r; });
+  stalled.catch(() => {});
+  const id = setInterval(() => {
+    if (performance.now() - last <= ms) return;
+    clearInterval(id);
+    const err = new Error(`export made no progress for ${ms / 1000} s`);
+    onStall(err);
+    reject(err);
+  }, 1000);
+  return {
+    tick() { last = performance.now(); },
+    race(p) { return Promise.race([p, stalled]); },
+    stop() { clearInterval(id); },
+  };
+}
+
 async function openFast(o) {
   const open = async (url) => {
     const input = new Input({ source: new UrlSource(url), formats: ALL_FORMATS });
@@ -535,7 +607,7 @@ async function exportFast(o, { W, H, plan, src, cam }) {
     if (position !== written) { failure = failure || new Error(T('영상 파일을 순서대로 쓰지 못했습니다.')); return; }
     written += data.byteLength;
     const copy = data.slice();
-    pending = pending.then(() => o.writer.write(copy)).catch((err) => { failure = failure || err; }); // a full disk stops the export at once
+    pending = pending.then(() => o.writer.write(copy)).catch((err) => { failure = failure || Object.assign(err, { fromWriter: true }); }); // a full disk stops the export at once
   };
   const muxer = plan.mp4
     ? new Mp4Muxer({
@@ -560,6 +632,7 @@ async function exportFast(o, { W, H, plan, src, cam }) {
 
   const cancelled = () => !!o.signal?.aborted;
   const camOff = project.offsets?.webcam || 0;
+  const dog = watchdog(o.stallMs || STALL_MS, fail);
   try {
     // ---- sound first (small), so the encoder can interleave it with the picture
     const rate = plan.audio.config.sampleRate;
@@ -576,7 +649,8 @@ async function exportFast(o, { W, H, plan, src, cam }) {
         data.close();
       }
       // Let the encoder keep up instead of holding every piece of sound in memory.
-      while (aenc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
+      while (aenc.encodeQueueSize > 8 && !failure) await new Promise((r) => setTimeout(r, 1));
+      dog.tick();
     }
 
     // ---- picture: the frame shown at each output time, read in order from the file
@@ -590,10 +664,11 @@ async function exportFast(o, { W, H, plan, src, cam }) {
     for (let slot = 0; slot < total; slot++) {
       if (cancelled()) break;
       if (failure) throw failure;
-      const s = (await screens.next()).value;
+      if (o.hangFastAt === slot) await dog.race(new Promise(() => {})); // self-test: a decoder that stops answering
+      const s = (await dog.race(screens.next())).value;
       if (s) { lastScreen?.close(); lastScreen = s.toVideoFrame(); s.close(); }
       if (cams) {
-        const c = (await cams.next()).value;
+        const c = (await dog.race(cams.next())).value;
         if (c) { lastCam?.close(); lastCam = c.toVideoFrame(); c.close(); }
       }
       renderFrame(ctx, { W, H, fps, t: outToSrc(segs, slot / fps), screen: lastScreen, webcam: lastCam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
@@ -601,7 +676,8 @@ async function exportFast(o, { W, H, plan, src, cam }) {
       venc.encode(frame, { keyFrame: slot % keyEvery === 0 });
       frame.close();
       // Let the encoder keep up instead of queueing every frame in memory.
-      while (venc.encodeQueueSize > 16) await new Promise((r) => setTimeout(r, 1));
+      while (venc.encodeQueueSize > 16 && !failure) await new Promise((r) => setTimeout(r, 1));
+      dog.tick();
       if (slot % 4 === 0) o.onProgress?.(slot / total);
     }
     lastScreen?.close();
@@ -613,12 +689,12 @@ async function exportFast(o, { W, H, plan, src, cam }) {
       await o.writer.abort();
       return null;
     }
-    await venc.flush();
-    await aenc.flush();
+    await dog.race(venc.flush());
+    await dog.race(aenc.flush());
     if (failure) throw failure;
     muxer.finalize();
     if (failure) throw failure;
-    await pending;
+    await dog.race(pending);
     if (failure) throw failure;
     o.onProgress?.(1);
   } catch (err) {
@@ -626,6 +702,7 @@ async function exportFast(o, { W, H, plan, src, cam }) {
     await o.writer.abort().catch(() => {});
     throw err;
   } finally {
+    dog.stop();
     try { if (venc.state !== 'closed') venc.close(); } catch { /* closed */ }
     try { if (aenc.state !== 'closed') aenc.close(); } catch { /* closed */ }
     src.input.dispose?.();

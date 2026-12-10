@@ -9,6 +9,7 @@ import { transcribe, decodeAudio, MODELS, LANGUAGES } from '../lib/transcribe.js
 import { findSilences, busyTimes } from '../lib/silence.js';
 import { toSRT, SUBTITLE_STYLES } from '../lib/subtitles.js';
 import { exportVideo, exportFormats } from '../lib/exporter.js';
+import { exportPace } from '../lib/export-health.js';
 import { setLabel } from '../lib/icons.js';
 import { segments, outDuration, srcToOut, segIndexAt, mapCues, syncAudios } from '../lib/timemap.js';
 import { h, toast, app, mount, topbar, inlineSwitch, rangeField, selectField, segField, colorField, positionField, formatBytes, safeFileName, more, askConfirm } from './dom.js';
@@ -1004,13 +1005,22 @@ export async function openEditor(id, preloaded) {
       const bar = h('div', { class: 'progress' }, h('div'));
       const label = h('div', { class: 'small muted', style: { marginTop: '8px' } }, T('준비 중…'));
       ed.abort = new AbortController();
+      let started = performance.now();
+      let routeNote = '';
       body.replaceChildren(bar, label, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ed.abort?.abort() }, T('중지'))));
       try {
         const file = await exportVideo({
           project, derived: ed.derived, screenUrl, webcamUrl, format, url,
           longSide: gif ? prefs.gifSide : prefs.longSide, fps: gif ? prefs.gifFps : prefs.fps, loop: prefs.gifLoop, burnSubtitles: prefs.burn, writer,
           signal: ed.abort.signal,
-          onProgress: (k) => { bar.firstChild.style.width = `${Math.round(k * 100)}%`; label.textContent = `${Math.round(k * 100)}% · ${fmt(k * len)} / ${fmt(len)}`; },
+          onProgress: (k) => {
+            bar.firstChild.style.width = `${Math.round(k * 100)}%`;
+            const pace = exportPace(k, len, (performance.now() - started) / 1000);
+            label.textContent = [`${Math.round(k * 100)}%`, `${fmt(k * len)} / ${fmt(len)}`,
+              pace && T('{0}배속', pace.speed.toFixed(1)), pace && T('남은 시간 {0}', fmt(pace.left)), routeNote].filter(Boolean).join(' · ');
+          },
+          // The file-reading route gave up part way: the same file is written again by playing the recording.
+          onRoute: () => { started = performance.now(); routeNote = T('재생하면서 다시 저장 중'); },
         });
         ed.abort = null;
         if (!file) { close(); toast(T('내보내기를 중지했습니다.')); return; }

@@ -137,6 +137,20 @@ export async function selfTest() {
       });
       ok(`export ${format.ext}`, !!file && writer.bytes > 20000, `${writer.bytes} bytes in ${Math.round(performance.now() - started)}ms`);
     }
+    // The file-reading route stops answering part way: the export goes on by playback into the same file,
+    // and the route is skipped on this graphics chip afterwards.
+    {
+      const writer = await platform.writerForPath(await api.selftestPath('export-fallback.mp4'));
+      const routes = [];
+      const file = await exportVideo({
+        project: p, derived: ed.derived, screenUrl: ed.screenUrl, webcamUrl: ed.webcamUrl, format: formats[0], url: (n) => platform.mediaUrl(p.id, n),
+        longSide: 1280, fps: 30, burnSubtitles: true, writer, signal: new AbortController().signal,
+        fast: 'force', hangFastAt: 10, stallMs: 2000, onRoute: (r) => routes.push(r),
+      });
+      const health = localStorage.getItem('kc.exportHealth') || '';
+      ok('export falls back to playback when the fast route stalls', !!file && writer.bytes > 20000 && routes.join() === 'playback' && health.includes('"fails":1'), `${writer.bytes} bytes, ${routes.join()}, ${health.slice(0, 80)}`);
+      localStorage.removeItem('kc.exportHealth');
+    }
     ok('srt', toSRT(p.subtitles).includes('00:00:00,500 --> 00:00:02,900'));
 
     // The newer editing tools together: cut-out part, speed region, notes, redrawn cursor, crop, wallpaper.

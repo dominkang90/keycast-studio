@@ -21,6 +21,8 @@ class MemoryWriter {
     return URL.createObjectURL(blob);
   }
   async abort() { this.parts = []; }
+  /** Start the file again from nothing (used when one way of exporting gives up part way). */
+  async reopen() { this.parts = []; }
 }
 
 class FileWriter {
@@ -37,6 +39,12 @@ class FileWriter {
   async abort() {
     await this.queue.catch(() => {});
     return api.abortFile(this.handle);
+  }
+  /** Start the file again from nothing (used when one way of exporting gives up part way). */
+  async reopen() {
+    this.handle = await api.openFile({ absolutePath: this.path });
+    this.queue = Promise.resolve();
+    this.bytes = 0;
   }
 }
 
