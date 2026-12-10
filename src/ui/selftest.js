@@ -8,7 +8,7 @@ import { findSilences } from '../lib/silence.js';
 import { toSRT } from '../lib/subtitles.js';
 import { exportVideo, exportFormats } from '../lib/exporter.js';
 import { segments, outDuration } from '../lib/timemap.js';
-import { h } from './dom.js';
+import { h, safeFileName } from './dom.js';
 import { state, store, shortcuts, liveOverlaySettings } from './state.js';
 import { importVideo, showHome } from './home.js';
 import { openKeyStyle, openShortcuts } from './dialogs.js';
@@ -291,6 +291,39 @@ export async function selfTest() {
       }
       document.querySelector('.modal-bg:not(.closing) .actions .btn').click();
       ok('export window controls', shown.every((x) => !x.includes('!') && Number(x.split(':')[1]) >= 3), shown.join(' '));
+      // The export runs in a corner card: the editor stays usable, edits made meanwhile stay out of
+      // the file, and the place is asked when the video is done.
+      {
+        const ed = state.editor;
+        const before = ed.project.name;
+        [...document.querySelectorAll('.topbar button')].find((b) => b.textContent.includes(T('내보내기'))).click();
+        await sleep(300);
+        const sel = document.querySelector('.modal-bg:not(.closing) .modal select');
+        sel.value = 'mp4';
+        sel.dispatchEvent(new Event('change'));
+        await sleep(100);
+        const size = document.querySelectorAll('.modal-bg:not(.closing) .modal select')[1];
+        size.value = '1280';
+        size.dispatchEvent(new Event('change'));
+        document.querySelector('.modal-bg:not(.closing) .btn.primary').click();
+        const card = await waitFor(() => document.querySelector('.export-card'), 5000);
+        // (waitFor says only whether it came)
+        await sleep(200);
+        const free = !document.querySelector('.modal-bg:not(.closing)');
+        const nameInput = document.querySelector('.topbar input[type="text"]');
+        nameInput.value = 'edited while exporting';
+        nameInput.dispatchEvent(new Event('change'));
+        await shot('export-card');
+        await waitFor(() => document.querySelector('.export-card.finished'), 120000);
+        const done = document.querySelector('.export-card.finished');
+        const where = done?.querySelector('.small.muted')?.textContent || '';
+        ok('export in the background, place asked after', !!card && free && !!done && where.includes(`${safeFileName(before)}.mp4`) && !where.includes('edited') && !errors.length,
+          `${where} ${errors.join(' | ')}`);
+        await shot('export-done');
+        done?.querySelector('button[aria-label]')?.click();
+        nameInput.value = before;
+        nameInput.dispatchEvent(new Event('change'));
+      }
       const on = await platform.toggleKeys({ overlay: liveOverlaySettings(), shortcut: shortcuts().keys });
       await sleep(800);
       const off = await platform.toggleKeys({});

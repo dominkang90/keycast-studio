@@ -210,12 +210,17 @@ export const platform = {
     return true;
   },
 
-  /** Ask where to save; returns a writer or null when cancelled. */
-  /** quick: save to the Videos folder under the next free name, without asking. */
-  async exportWriter(defaultName, ext, type, quick = false) {
+  /**
+   * A writer for an export. where: 'quick' saves to the Videos folder under the next free name,
+   * 'later' writes a temporary file that `placeExport` moves once the person has picked a place,
+   * 'ask' asks first. Returns null when cancelled. The browser version always downloads.
+   */
+  async exportWriter(defaultName, ext, type, where = 'ask') {
     if (isDesktop) {
       const filters = [{ name: ext.toUpperCase(), extensions: [ext] }];
-      const file = quick ? await api.quickExportPath(defaultName) : await api.saveDialog({ defaultName, filters });
+      const file = where === 'quick' ? await api.quickExportPath(defaultName)
+        : where === 'later' ? await api.exportTempPath(defaultName)
+          : await api.saveDialog({ defaultName, filters });
       if (!file) return null;
       const writer = new FileWriter(await api.openFile({ absolutePath: file }));
       writer.path = file;
@@ -234,6 +239,14 @@ export const platform = {
     w.path = defaultName;
     return w;
   },
+
+  /** Asks where the finished temporary export goes and moves it there; null when cancelled. */
+  async placeExport(tempPath, defaultName, ext) {
+    const file = await api.saveDialog({ defaultName, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!file) return null;
+    return api.placeExport(tempPath, file);
+  },
+  discardExport(tempPath) { return isDesktop && tempPath ? api.discardExport(tempPath).catch(() => false) : Promise.resolve(false); },
 
   async writerForPath(absolutePath) {
     const writer = new FileWriter(await api.openFile({ absolutePath }));

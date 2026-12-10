@@ -18,7 +18,7 @@ import { applyBackground, readExtension } from '../lib/extensions.js';
 import { keyPanel } from './key-panel.js';
 import { showHome } from './home.js';
 import { openShortcuts } from './dialogs.js';
-import { glide, slideIn } from './motion.js';
+import { glide, slideIn, fadeOutCopy } from './motion.js';
 import { OFFICIAL_EXTENSIONS } from '../lib/official-extensions.js';
 import { T } from '../lib/i18n.js';
 // ------------------------------------------------------------------ editor
@@ -222,6 +222,7 @@ export async function openEditor(id, preloaded) {
   }
 
   function markDirty({ rederive = false, history = true } = {}) {
+    ed.redraw = true;
     if (rederive) ed.derived = derive(project);
     ed.segs = segments(project);
     syncAudioEls();
@@ -375,9 +376,13 @@ export async function openEditor(id, preloaded) {
 
   const loop = () => {
     ed.raf = requestAnimationFrame(loop);
-    // While a video is being saved the preview is covered and would only take the graphics card
-    // from the export (measured: the file-reading route fell to about 30 fps while the window had focus).
-    if (ed.abort) return;
+    // While a video is being made, the preview is drawn only when something changed or it plays:
+    // drawing every frame takes the graphics card from the export (measured: the file-reading
+    // route fell to about 30 fps while the window had focus).
+    if (ed.abort) {
+      if (screen.paused && !ed.redraw) return;
+      ed.redraw = false;
+    }
     const t = screen.currentTime || 0;
     const segs = ed.segs;
     if (!screen.paused) {
@@ -1014,69 +1019,94 @@ export async function openEditor(id, preloaded) {
       segField(T('초당 프레임'), String(prefs.fps), [{ id: '30', name: '30fps' }, { id: '60', name: '60fps' }], (v) => { prefs.fps = Number(v); }),
       inlineSwitch(T('자막을 영상에 넣기'), prefs.burn, (v) => { prefs.burn = v; }),
       project.subtitles.length ? inlineSwitch(T('SRT 자막 파일도 저장'), prefs.srt, (v) => { prefs.srt = v; }) : null,
-      h('div', { class: 'hint' }, T('길이 {0} · 내보내기는 영상 길이만큼, 컴퓨터가 바쁘면 조금 더 걸립니다. 그동안 이 창을 열어 두세요.', fmt(len))),
+      h('div', { class: 'hint' }, isDesktop && !quick ? T('길이 {0} · 내보내는 동안 편집을 계속할 수 있고, 다 되면 저장할 곳을 묻습니다.', fmt(len)) : T('길이 {0} · 내보내는 동안 편집을 계속할 수 있습니다.', fmt(len))),
       ],
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onclick: close }, T('취소')),
-        h('button', { class: 'btn primary', onclick: run }, T('저장할 곳 고르기'))),
+        h('button', { class: 'btn primary', onclick: run }, isDesktop ? T('내보내기') : T('저장'))),
     ].flat(Infinity).filter(Boolean));
 
     async function run() {
       store.set('export', prefs);
+      if (ed.exporting) { close(); toast(T('이미 영상을 내보내는 중입니다.'), true); return; }
       const format = formats.find((f) => f.id === prefs.format);
       const gif = format.ext === 'gif';
-      const srtText = toSRT(mapCues(project.subtitles, ed.segs));
-      const name = `${safeFileName(project.name)}.${format.ext}`;
-      const writer = await platform.exportWriter(name, format.ext, format.mime, quick);
-      if (!writer) { if (quick) close(); return; }
-      const bar = h('div', { class: 'progress' }, h('div'));
-      const label = h('div', { class: 'small muted', style: { marginTop: '8px' } }, T('준비 중…'));
+      // The export works on a copy of the project as it is now: editing meanwhile does not mix in.
+      const snap = structuredClone(project);
+      const srtText = toSRT(mapCues(snap.subtitles, segments(snap)));
+      const name = `${safeFileName(snap.name)}.${format.ext}`;
+      // Desktop "내보내기 설정…": make the file first, ask where it goes when it is done.
+      const later = isDesktop && !quick;
+      const writer = await platform.exportWriter(name, format.ext, format.mime, quick ? 'quick' : later ? 'later' : 'ask');
+      close();
+      if (!writer) return;
+      const card = exportCard(quick ? T('영상 저장') : T('영상 내보내기'));
       ed.abort = new AbortController();
+      ed.exporting = true;
       let started = performance.now();
       let routeNote = '';
-      body.replaceChildren(bar, label, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ed.abort?.abort() }, T('중지'))));
+      card.actions(h('button', { class: 'btn small', onclick: () => ed.abort?.abort() }, T('중지')));
       try {
         const file = await exportVideo({
-          project, derived: ed.derived, screenUrl, webcamUrl, format, url,
+          project: snap, derived: derive(snap), screenUrl, webcamUrl, format, url,
           longSide: gif ? prefs.gifSide : prefs.longSide, fps: gif ? prefs.gifFps : prefs.fps, loop: prefs.gifLoop, burnSubtitles: prefs.burn, writer,
           signal: ed.abort.signal,
           onProgress: (k) => {
-            bar.firstChild.style.width = `${Math.round(k * 100)}%`;
+            card.bar.firstChild.style.width = `${Math.round(k * 100)}%`;
             const pace = exportPace(k, len, (performance.now() - started) / 1000);
-            label.textContent = [`${Math.round(k * 100)}%`, `${fmt(k * len)} / ${fmt(len)}`,
+            card.label.textContent = [`${Math.round(k * 100)}%`, `${fmt(k * len)} / ${fmt(len)}`,
               pace && T('{0}배속', pace.speed.toFixed(1)), pace && T('남은 시간 {0}', fmt(pace.left)), routeNote].filter(Boolean).join(' · ');
           },
           // The file-reading route gave up part way: the same file is written again by playing the recording.
           onRoute: () => { started = performance.now(); routeNote = T('재생하면서 다시 저장 중'); },
         });
         ed.abort = null;
-        if (!file) { close(); toast(T('내보내기를 중지했습니다.')); return; }
-        let srtNote = '';
-        if (gif) {
-          // a GIF carries no separate subtitle file
-        } else if (prefs.srt && project.subtitles.length && isDesktop && writer.path) {
-          const srtPath = writer.path.replace(/\.[^.\\/]+$/, '.srt');
-          await window.keycast.writeText(srtPath, srtText);
-          srtNote = T(' + SRT 자막');
-        } else if (prefs.srt && project.subtitles.length && !isDesktop) {
-          await saveSubs('srt');
-        }
-        body.replaceChildren(
-          h('div', { class: 'done' },
-            h('span', {}, '✅'),
-            h('b', {}, T('영상을 저장했습니다{0}', srtNote)),
-            // The file name, and only the folder it is in: the whole path is in the tooltip.
-            writer.path ? h('span', { class: 'small muted', title: writer.path, style: { wordBreak: 'break-all' } },
-              writer.path.split(/[\\/]/).slice(-2).join(' › ')) : null),
-          h('div', { class: 'actions' },
-            quick ? h('button', { class: 'btn ghost', onclick: () => { close(); openExport(false); } }, T('다른 설정으로 저장…')) : null,
-            isDesktop ? h('button', { class: 'btn', onclick: () => platform.reveal(writer.path) }, T('📁 폴더에서 보기')) : null,
-            h('button', { class: 'btn primary', onclick: close }, T('닫기'))));
+        ed.exporting = false;
+        ed.redraw = true;
+        if (!file) { card.close(); if (later) platform.discardExport(writer.path); toast(T('내보내기를 중지했습니다.')); return; }
+        card.bar.firstChild.style.width = '100%';
+        if (!later) { await finish(writer.path); return; }
+        // Made in a temporary file: now ask where it goes.
+        const place = async () => {
+          card.title(T('다 만들었습니다'));
+          card.label.textContent = T('저장할 곳을 고르세요.');
+          card.actions();
+          let placed = null;
+          try { placed = await platform.placeExport(writer.path, name, format.ext); } catch (err) { toast(T('옮기지 못했습니다: {0}', err.message || err), true); }
+          if (placed) { await finish(placed); return; }
+          card.label.textContent = T('아직 저장하지 않았습니다.');
+          card.actions(
+            h('button', { class: 'btn small ghost', onclick: () => { platform.discardExport(writer.path); card.close(); } }, T('버리기')),
+            h('button', { class: 'btn small primary', onclick: place }, T('저장할 곳 고르기')));
+        };
+        await place();
       } catch (err) {
         console.error(err);
         ed.abort = null;
-        close();
+        ed.exporting = false;
+        ed.redraw = true;
+        card.close();
+        if (later) platform.discardExport(writer.path);
         toast(T('내보내지 못했습니다: {0}', err.message || err), true);
+      }
+
+      async function finish(path) {
+        let srtNote = '';
+        if (gif) {
+          // a GIF carries no separate subtitle file
+        } else if (prefs.srt && snap.subtitles.length && isDesktop && path) {
+          await window.keycast.writeText(path.replace(/\.[^.\\/]+$/, '.srt'), srtText);
+          srtNote = T(' + SRT 자막');
+        } else if (prefs.srt && snap.subtitles.length && !isDesktop) {
+          await saveSubs('srt');
+        }
+        card.done(T('영상을 저장했습니다{0}', srtNote));
+        // The file name, and only the folder it is in: the whole path is in the tooltip.
+        card.label.textContent = path ? path.split(/[\\/]/).slice(-2).join(' › ') : '';
+        card.label.title = path || '';
+        card.actions(
+          quick ? h('button', { class: 'btn small ghost', onclick: () => { card.close(); openExport(false); } }, T('다른 설정으로 저장…')) : null,
+          isDesktop ? h('button', { class: 'btn small', onclick: () => platform.reveal(path) }, T('📁 폴더에서 보기')) : null);
       }
     }
     if (quick) run(); else drawForm();
@@ -1085,7 +1115,7 @@ export async function openEditor(id, preloaded) {
   // ---------------- layout
   mount(
     topbar(
-      h('button', { class: 'btn small ghost', onclick: async () => { if (ed.dirty) await platform.saveProject(project); showHome(); } }, T('← 처음으로')),
+      h('button', { class: 'btn small ghost', onclick: async () => { if (!await leaveEditorOk()) return; if (ed.dirty) await platform.saveProject(project); showHome(); } }, T('← 처음으로')),
       nameInput,
       saveTag,
       h('button', { class: 'btn small ghost', title: T('되돌리기 (Ctrl+Z)'), onclick: () => timeTravel(ed.history, ed.future) }, '↶'),
@@ -1110,6 +1140,50 @@ export async function openEditor(id, preloaded) {
   drawPanel();
   timeline.setData(project, ed.derived);
   seek(project.trim.start);
+  // While a video is being made the preview is drawn on demand: after a seek, or any touch.
+  screen.addEventListener('seeked', () => { ed.redraw = true; });
+  for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input', 'click']) {
+    document.querySelector('.editor')?.addEventListener(type, (e) => { if (ed.abort && (type !== 'pointermove' || e.buttons)) ed.redraw = true; }, { capture: true, passive: true });
+  }
   loop();
 }
 
+
+/**
+ * The export's progress in the corner of the window, so the editor stays usable meanwhile.
+ * Only one at a time; it stays after the video is saved until it is closed.
+ */
+function exportCard(title) {
+  for (const old of document.querySelectorAll('.export-card:not(.closing)')) old.remove();
+  const head = h('b', { class: 'grow' }, title);
+  const bar = h('div', { class: 'progress' }, h('div'));
+  const label = h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, T('준비 중…'));
+  const buttons = h('div', { class: 'card-actions' });
+  const shut = h('button', { class: 'btn small ghost icon-only', title: T('닫기'), 'aria-label': T('닫기'), hidden: true, onclick: () => card.close() }, '✕');
+  const el = h('div', { class: 'export-card', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'row' }, head, shut), bar, label, buttons);
+  document.body.append(el);
+  const card = {
+    bar, label,
+    title(text) { head.textContent = text; },
+    actions(...nodes) { buttons.replaceChildren(...nodes.filter(Boolean)); },
+    done(text) {
+      head.textContent = `✅ ${text}`;
+      bar.hidden = true;
+      shut.hidden = false;
+      el.classList.add('finished');
+    },
+    close() {
+      if (!el.isConnected) return;
+      el.remove();
+      fadeOutCopy(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(0.97)' }], 200);
+    },
+  };
+  return card;
+}
+
+/** Before the editor closes while a video is being made: stop it, or stay. */
+export async function leaveEditorOk() {
+  const ed = state.editor;
+  if (!ed?.exporting) return true;
+  return askConfirm(T('영상을 내보내는 중입니다. 멈추고 나갈까요?'), T('멈추고 나가기'));
+}

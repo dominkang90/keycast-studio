@@ -470,3 +470,14 @@ details.more > summary::after { transition: transform 320ms var(--spring); }
   .modal-bg { backdrop-filter: none; }
   details.more::details-content { transition: none; }
 }
+
+/* v2.16 export in the corner: the editor stays usable while a video is made */
+.export-card { position: fixed; right: var(--s5); bottom: var(--s5); width: 340px; max-width: calc(100vw - 32px); z-index: 35; display: grid; gap: var(--s2); padding: var(--s4); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-panel); box-shadow: var(--float); font-size: var(--t-small); animation: toast-in 320ms var(--glide) both; }
+.export-card .row { display: flex; align-items: center; gap: var(--s2); min-height: 24px; }
+.export-card .grow { flex: 1; }
+.export-card .card-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
+.export-card .card-actions:empty { display: none; }
+.export-card.finished { border-color: var(--line-input); }
+.export-card .icon-only { width: 26px; height: 26px; padding: 0; justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .export-card { animation: none; } }
+.export-card [hidden] { display: none !important; }

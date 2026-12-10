@@ -9,7 +9,7 @@ import { state, store, shortcuts, savedLook, saveOptions, liveOverlaySettings, l
 import { openKeyStyle, openShortcuts, openExtensions } from './dialogs.js';
 import { startRecording } from './recording.js';
 import { PRESETS, presetOf } from './presets.js';
-import { stopEditor, openEditor } from './editor.js';
+import { stopEditor, openEditor, leaveEditorOk } from './editor.js';
 import { T } from '../lib/i18n.js';
 import { glide, flipSwitch } from './motion.js';
 // ------------------------------------------------------------------ home
@@ -415,6 +415,7 @@ platform.onTray(async (action) => {
   if (action === 'record' && !state.recorder) {
     // From the editor: keep its changes, then start from the home screen.
     if (!document.querySelector('.home .hero-rec')) {
+      if (!await leaveEditorOk()) return;
       const ed = state.editor;
       if (ed?.dirty) { ed.dirty = false; await platform.saveProject(ed.project).catch(() => {}); }
       await showHome();

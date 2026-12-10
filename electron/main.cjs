@@ -83,6 +83,21 @@ function oldRecordingsDir() {
 }
 
 /** Where videos are saved: the portable folder, else the system's Videos folder. */
+/** Where a video is made before the person picks where it goes. */
+function exportTempDir() {
+  return path.join(app.getPath('temp'), 'KeyCast Studio exports');
+}
+/** Videos left there by an export that was never saved (the app closed first): gone after a day. */
+async function sweepExportTemp() {
+  const dir = exportTempDir();
+  let names = [];
+  try { names = await fsp.readdir(dir); } catch { return; }
+  for (const n of names) {
+    const f = path.join(dir, n);
+    try { if (Date.now() - (await fsp.stat(f)).mtimeMs > 24 * 3600 * 1000) await fsp.rm(f, { force: true }); } catch { /* in use */ }
+  }
+}
+
 function exportsDir() {
   return PORTABLE ? PORTABLE.exports : app.getPath('videos');
 }
@@ -1013,6 +1028,35 @@ function registerIpc() {
     return grant(file);
   });
 
+  // Export first, ask where afterwards: the video is made in a temporary file, then moved to the
+  // place picked in the save window (copied when that is on another drive).
+  ipcMain.handle('export:tempPath', async (_e, defaultName) => {
+    const dir = exportTempDir();
+    await fsp.mkdir(dir, { recursive: true });
+    const ext = path.extname(path.basename(String(defaultName || 'KeyCast.mp4'))).replace(/[^.a-zA-Z0-9]/g, '') || '.mp4';
+    return grant(path.join(dir, `export-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}${ext}`));
+  });
+  ipcMain.handle('export:place', async (_e, from, to) => {
+    from = granted(from);
+    to = granted(to);
+    if (from === to) return to;
+    // The save window has already asked whether to replace a file with the same name.
+    await fsp.rm(to, { force: true });
+    try {
+      await fsp.rename(from, to);
+    } catch (err) {
+      if (err.code !== 'EXDEV') throw err;
+      await fsp.copyFile(from, to);
+      await fsp.rm(from, { force: true });
+    }
+    return to;
+  });
+  ipcMain.handle('export:discard', async (_e, file) => {
+    const f = granted(file);
+    if (inside(exportTempDir(), f)) await fsp.rm(f, { force: true });
+    return true;
+  });
+
   ipcMain.handle('file:writeText', async (_e, file, text) => {
     file = granted(file);
     await fsp.writeFile(file, text, 'utf8');
@@ -1129,6 +1173,8 @@ function newerThan(a, b) {
 // ---------------------------------------------------------------- self-test
 // KEYCAST_SELFTEST=<folder> runs the scripted check in the renderer and writes its log there.
 const SELFTEST = process.env.KEYCAST_SELFTEST || '';
+// A self-test never opens a save window: what it saves goes into its own folder.
+if (SELFTEST && !process.env.KEYCAST_SAVE_DIR) process.env.KEYCAST_SAVE_DIR = SELFTEST;
 
 function setupSelfTest(win) {
   fs.mkdirSync(SELFTEST, { recursive: true });
@@ -1169,6 +1215,7 @@ if (!single) {
     const usual = path.join(app.getPath('videos'), 'KeyCast Studio');
     MEDIA_ROOT = PORTABLE ? PORTABLE.recordings : (process.env.KEYCAST_MEDIA_ROOT || usual);
     await fsp.mkdir(MEDIA_ROOT, { recursive: true });
+    sweepExportTemp().catch(() => {});
     if (PORTABLE?.made) await fsp.cp(path.join(usual, '_extensions'), path.join(MEDIA_ROOT, '_extensions'), { recursive: true }).catch(() => {});
     // macOS needs the standard menus for Cmd+C, Cmd+V and Cmd+Q; elsewhere the window has none.
     Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
