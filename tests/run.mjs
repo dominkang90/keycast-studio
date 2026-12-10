@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { buildKeyGroups, visibleGroups, DRAG_LABEL, keepWithoutTyping } from '../src/lib/keys.js';
 import { segments, outDuration, srcToOut, outToSrc, mapCues, cutFade, softenCuts } from '../src/lib/timemap.js';
 import { autoZoomRegions, cameraAt, CursorTrack, viewRect, easeIn, zoomRect, between } from '../src/lib/zoom.js';
-import { shapeSubtitles, toSRT, wrapLines, cueWords, SUBTITLE_STYLES } from '../src/lib/subtitles.js';
+import { shapeSubtitles, toSRT, toVTT, groupWords, wrapLines, cueWords, SUBTITLE_STYLES } from '../src/lib/subtitles.js';
 import { drawSubtitle, drawClicks, CLICK_EFFECTS, cutPhase, blurViews, motionShutter } from '../src/lib/compositor.js';
 import { HangulComposer, hangulText, jamoForKey } from '../src/lib/hangul.js';
 import { readExtension, applyBackground, EXAMPLE_EXTENSION } from '../src/lib/extensions.js';
@@ -625,4 +625,34 @@ test('motion blur: centred shutter, dense views, none when still', () => {
   assert.ok(gap <= 6.01, `views are close enough to blend (${gap.toFixed(1)} px)`);
   // A fast zoom still gets at most 8 views on each side.
   assert.equal(blurViews((dt) => ({ x: 0, y: 0, w: 1 - dt * 20, h: 1 - dt * 20 }), 1 / 60, 1920).length, 16);
+});
+
+test('word times from speech recognition shape cues and VTT', () => {
+  const w = (text, a, b) => ({ text, timestamp: [a, b] });
+  const words = [
+    w(' 안녕하세요.', 0.5, 1.2), w(' 오늘은', 1.4, 1.8), w(' 화면', 1.9, 2.2), w(' 녹화를', 2.3, 2.8), w(' 해', 2.9, 3.0), w(' 보겠습니다.', 3.0, 3.8),
+    w(' 다음', 6.0, 6.3), w(' 장면', 6.4, 6.9), w(' 입니다', 7.0, null),
+  ];
+  const chunks = groupWords(words);
+  assert.deepEqual(chunks.map((c) => c.text), ['안녕하세요.', '오늘은 화면 녹화를 해 보겠습니다.', '다음 장면 입니다']);
+  assert.equal(chunks[2].words[2].end, 7.3, 'missing end gets a short length');
+  const subs = shapeSubtitles(chunks, { offset: 10 });
+  const cue = subs.find((s) => s.text.startsWith('오늘은'));
+  assert.ok(cue && cue.words.length === 5, 'cue keeps its words');
+  assert.equal(cue.words[1].start, 11.9, 'word times move with the offset');
+  assert.equal(cue.words[0].space, false);
+  assert.equal(cue.words[1].space, true);
+  const cw = cueWords(cue);
+  assert.equal(cw[3].start, 12.9, 'highlight uses the real word time');
+  const vtt = toVTT(subs, 10);
+  assert.ok(vtt.startsWith('WEBVTT\n\n'));
+  assert.match(vtt, /00:00:01\.400 --> 00:00:03\.800\n오늘은 <00:00:01\.900>화면 <00:00:02\.300>녹화를/);
+  // Cut-out parts move the word times too.
+  const segs = segments({ durationMs: 20000, trim: { start: 0, end: 20 }, cuts: [{ start: 10, end: 11 }] });
+  const mapped = mapCues(subs, segs).find((s) => s.text.startsWith('오늘은'));
+  assert.equal(mapped.words[1].start, 10.9);
+  // A long run of words is cut into readable pieces at word times.
+  const long = Array.from({ length: 30 }, (_, i) => w(` 낱말${i}`, i * 0.3, i * 0.3 + 0.25));
+  const pieces = shapeSubtitles(groupWords(long));
+  assert.ok(pieces.length > 1 && pieces.every((p) => p.text.length <= 40 && p.words[0].start === p.start));
 });

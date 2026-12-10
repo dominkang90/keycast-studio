@@ -84,8 +84,51 @@ export function wrapLines(text, max = lineLimit(text)) {
   return [text.slice(0, best).trim(), text.slice(best).trim()];
 }
 
+const SENTENCE_END = /[.!?。！？…]["')\]]*$/;
+
 /**
- * @param {Array<{timestamp:[number, number|null], text:string}>} chunks
+ * Groups word chunks from the recogniser (return_timestamps: 'word') into sentence chunks
+ * that keep their words, so shapeSubtitles can cut cues at real word times.
+ * @param {Array<{timestamp:[number, number|null], text:string}>} words
+ */
+export function groupWords(words) {
+  const out = [];
+  let cur = null;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const text = String(w.text || '');
+    if (!text.trim()) continue;
+    let [start, end] = w.timestamp || [];
+    if (start === null || start === undefined) continue;
+    if (end === null || end === undefined || end < start) end = words[i + 1]?.timestamp?.[0] ?? start + 0.3;
+    const word = { text: text.trim(), start, end, space: /^\s/.test(text) };
+    if (cur && start - cur.words[cur.words.length - 1].end > 1) cur = null; // a pause starts a new line
+    if (!cur) { cur = { words: [] }; out.push(cur); }
+    cur.words.push(word);
+    if (SENTENCE_END.test(word.text)) cur = null;
+  }
+  return out.map((c) => ({ timestamp: [c.words[0].start, c.words[c.words.length - 1].end], text: joinWords(c.words), words: c.words }));
+}
+
+function joinWords(words) {
+  return words.map((w, i) => (i && w.space !== false ? ' ' : '') + w.text).join('');
+}
+
+/** Cuts a run of timed words into pieces of at most max characters, ending at sentence marks. */
+function splitWords(words, max) {
+  const out = [];
+  let cur = [];
+  for (const w of words) {
+    if (cur.length && joinWords([...cur, w]).length > max) { out.push(cur); cur = []; }
+    cur.push(w);
+    if (SENTENCE_END.test(w.text)) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out.map((ws) => ({ start: ws[0].start, end: ws[ws.length - 1].end, text: joinWords(ws), words: ws.map((w, i) => ({ ...w, space: i > 0 && w.space !== false })) }));
+}
+
+/**
+ * @param {Array<{timestamp:[number, number|null], text:string, words?:Array}>} chunks
  * @param {{audio?:Float32Array, sampleRate?:number, duration?:number, offset?:number}} ctx
  */
 export function shapeSubtitles(chunks, ctx = {}) {
@@ -105,7 +148,7 @@ export function shapeSubtitles(chunks, ctx = {}) {
       const next = chunks[i + 1]?.timestamp?.[0];
       end = next && next > start ? next : start + Math.max(1, text.length * 0.09);
     }
-    raw.push({ start, end, text });
+    raw.push(c.words?.length ? { start, end, text, words: c.words } : { start, end, text });
   }
 
   // 2. drop silence, hallucinations and repeated lines
@@ -125,6 +168,7 @@ export function shapeSubtitles(chunks, ctx = {}) {
   const cues = [];
   for (const r of raw) {
     const max = lineLimit(r.text) * 2;
+    if (r.words) { cues.push(...splitWords(r.words, max)); continue; }
     const pieces = splitSentences(r.text).flatMap((s) => splitLong(s, max));
     const total = pieces.reduce((n, p) => n + p.length, 0) || 1;
     let t = r.start;
@@ -143,6 +187,8 @@ export function shapeSubtitles(chunks, ctx = {}) {
     if (prev && tiny && c.start - prev.end < 0.4 && (prev.text + ' ' + c.text).length <= lineLimit(prev.text) * 2) {
       prev.text = `${prev.text} ${c.text}`;
       prev.end = c.end;
+      if (prev.words && c.words) prev.words = [...prev.words, ...c.words.map((w, i) => (i ? w : { ...w, space: true }))];
+      else delete prev.words;
     } else {
       merged.push({ ...c });
     }
@@ -159,7 +205,11 @@ export function shapeSubtitles(chunks, ctx = {}) {
   }
 
   return merged
-    .map((c) => ({ id: newId('s'), start: c.start + offset, end: Math.min(duration, c.end + offset), text: c.text }))
+    .map((c) => {
+      const cue = { id: newId('s'), start: c.start + offset, end: Math.min(duration, c.end + offset), text: c.text };
+      if (c.words) cue.words = c.words.map((w) => ({ text: w.text, start: w.start + offset, end: Math.min(cue.end, w.end + offset), space: w.space }));
+      return cue;
+    })
     .filter((c) => c.end > c.start);
 }
 
@@ -189,6 +239,33 @@ export function toSRT(subtitles, from = 0, to = Infinity) {
     lines.push(String(n++), `${srtTime(start)} --> ${srtTime(end)}`, wrapLines(s.text).join('\n'), '');
   }
   return lines.join('\r\n');
+}
+
+function vttTime(sec) {
+  return srtTime(sec).replace(',', '.');
+}
+
+/**
+ * WebVTT text for the cues inside [from, to), re-timed to start at `from`. Cues with word times
+ * carry them as timestamp tags (<00:00:01.200>), which players use for karaoke highlighting.
+ */
+export function toVTT(subtitles, from = 0, to = Infinity) {
+  const lines = ['WEBVTT', ''];
+  for (const s of [...subtitles].sort((a, b) => a.start - b.start)) {
+    if (s.end <= from || s.start >= to) continue;
+    const start = Math.max(s.start, from) - from;
+    const end = Math.min(s.end, to) - from;
+    let text = wrapLines(s.text).join('\n');
+    if (Array.isArray(s.words) && s.words.length > 1) {
+      text = s.words.map((w, i) => {
+        const at = Math.min(end, Math.max(start, w.start - from));
+        const tag = i && at > start ? `<${vttTime(at)}>` : '';
+        return (i && w.space !== false ? ' ' : '') + tag + w.text;
+      }).join('');
+    }
+    lines.push(`${vttTime(start)} --> ${vttTime(end)}`, text.replace(/-->/g, '->'), '');
+  }
+  return lines.join('\n');
 }
 
 /**

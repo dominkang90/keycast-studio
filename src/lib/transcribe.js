@@ -1,4 +1,4 @@
-import { shapeSubtitles } from './subtitles.js';
+import { shapeSubtitles, groupWords } from './subtitles.js';
 // Inlined so the browser version also works when opened straight from a file.
 import TranscribeWorker from './transcribe.worker.js?worker&inline';
 import { T } from './i18n.js';
@@ -126,7 +126,7 @@ export async function transcribe(opts) {
     opts.onProgress?.({ stage: 'retry', message: err.message });
     result = await runWorker(opts, audio, false);
   }
-  const shape = (r) => shapeSubtitles(r.chunks, { audio, sampleRate: SAMPLE_RATE, duration: opts.duration });
+  const shape = (r) => shapeSubtitles(r.words ? groupWords(r.chunks) : r.chunks, { audio, sampleRate: SAMPLE_RATE, duration: opts.duration });
   opts.onProgress?.({ stage: 'shaping' });
   let subs = shape(result);
   if (!subs.length && result.device === 'webgpu') {

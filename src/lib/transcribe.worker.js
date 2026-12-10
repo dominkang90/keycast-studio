@@ -43,23 +43,28 @@ self.onmessage = async ({ data }) => {
   const devices = [gpu ? 'webgpu' : 'wasm'];
   let lastErr = null;
   for (const device of devices) {
-    try {
-      post({ type: 'status', stage: 'loading', device });
-      const run = await load(model, device, post);
-      post({ type: 'status', stage: 'transcribing', device });
-      const out = await run(audio, {
-        language: language && language !== 'auto' ? language : undefined,
-        task: 'transcribe',
-        return_timestamps: true,
-        chunk_length_s: 30,
-        stride_length_s: 5,
-      });
-      post({ type: 'result', text: out.text, chunks: out.chunks || [{ timestamp: [0, null], text: out.text }], device });
-      return;
-    } catch (err) {
-      lastErr = err;
-      asr = null;
-      loadedKey = '';
+    // First the model exported with word timing (karaoke styles light each word when it is said),
+    // then the plain one, which gives sentence times only.
+    const tries = data.words === false ? [false] : [true, false];
+    for (const words of tries) {
+      try {
+        post({ type: 'status', stage: 'loading', device });
+        const run = await load(words ? `${model}_timestamped` : model, device, post);
+        post({ type: 'status', stage: 'transcribing', device });
+        const out = await run(audio, {
+          language: language && language !== 'auto' ? language : undefined,
+          task: 'transcribe',
+          return_timestamps: words ? 'word' : true,
+          chunk_length_s: 30,
+          stride_length_s: 5,
+        });
+        post({ type: 'result', text: out.text, chunks: out.chunks || [{ timestamp: [0, null], text: out.text }], words, device });
+        return;
+      } catch (err) {
+        lastErr = err;
+        asr = null;
+        loadedKey = '';
+      }
     }
   }
   post({ type: 'error', device: devices[0], message: String(lastErr?.message || lastErr) });

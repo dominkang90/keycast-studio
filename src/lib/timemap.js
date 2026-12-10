@@ -77,7 +77,10 @@ export function mapCues(subtitles, segs) {
   for (const s of subtitles || []) {
     const start = srcToOut(segs, s.start);
     const end = srcToOut(segs, s.end);
-    if (end - start > 0.05) out.push({ ...s, start, end });
+    if (end - start <= 0.05) continue;
+    const cue = { ...s, start, end };
+    if (s.words) cue.words = s.words.map((w) => ({ ...w, start: srcToOut(segs, w.start), end: srcToOut(segs, w.end) }));
+    out.push(cue);
   }
   return out;
 }

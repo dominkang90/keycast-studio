@@ -7,7 +7,7 @@ import { renderFrame, projectOutputSize, BACKGROUNDS, WALLPAPERS, CURSOR_STYLES,
 import { Timeline, fmt, listOfKind } from '../lib/timeline.js';
 import { transcribe, decodeAudio, MODELS, LANGUAGES } from '../lib/transcribe.js';
 import { findSilences, busyTimes } from '../lib/silence.js';
-import { toSRT, SUBTITLE_STYLES } from '../lib/subtitles.js';
+import { toSRT, toVTT, SUBTITLE_STYLES } from '../lib/subtitles.js';
 import { exportVideo, exportFormats } from '../lib/exporter.js';
 import { exportPace } from '../lib/export-health.js';
 import { setLabel } from '../lib/icons.js';
@@ -872,7 +872,12 @@ export async function openEditor(id, preloaded) {
         if (state.editor !== ed) return; // the editor was closed meanwhile (see cutSilences)
         // The microphone file may begin a moment after the picture: move the lines to match.
         const late = soundFile === project.files.voice ? (project.offsets?.voice || 0) : 0;
-        if (late) for (const c of subs) { c.start += late; c.end += late; }
+        if (late) {
+          for (const c of subs) {
+            c.start += late; c.end += late;
+            for (const w of c.words || []) { w.start += late; w.end += late; }
+          }
+        }
         project.subtitles = subs;
         markDirty();
         toast(T('자막 {0}개를 만들었습니다 ({1}초)', subs.length, Math.round((performance.now() - started) / 1000)));
@@ -890,6 +895,7 @@ export async function openEditor(id, preloaded) {
       const timeInput = (key) => h('input', { type: 'number', step: 0.1, min: 0, value: c[key].toFixed(2), onchange: (e) => {
         c[key] = Math.max(0, Number(e.target.value) || 0);
         if (c.end <= c.start) c.end = c.start + 0.3;
+        delete c.words; // word times no longer match: highlight by length instead
         project.subtitles.sort((a, b) => a.start - b.start);
         markDirty();
       } });
@@ -922,7 +928,7 @@ export async function openEditor(id, preloaded) {
         h('h3', {}, T('자막 모양')),
         inlineSwitch(T('영상에 자막 넣기'), s.subtitles.enabled, (v) => { s.subtitles.enabled = v; markDirty(); }),
         segField(T('스타일'), s.subtitles.style, SUBTITLE_STYLES, (v) => { s.subtitles.style = v; markDirty(); drawPanel(); }, 4),
-        ['karaoke', 'pop'].includes(s.subtitles.style) ? h('div', { class: 'hint' }, T('말하는 낱말을 강조합니다. 낱말 시간은 문장 길이로 나눠 어림합니다.')) : null,
+        ['karaoke', 'pop'].includes(s.subtitles.style) ? h('div', { class: 'hint' }, T('말하는 낱말을 강조합니다. 음성으로 만든 자막은 낱말마다 말한 시간을 쓰고, 직접 고친 자막은 길이로 어림합니다.')) : null,
         segField(T('위치'), s.subtitles.position, [{ id: 'bottom', name: T('아래') }, { id: 'middle', name: T('가운데') }, { id: 'top', name: T('위') }], (v) => { s.subtitles.position = v; markDirty(); }),
         more('subs', [
         extRow(T('확장 자막 스타일'), extensionItems('subtitleStyles'), (it) => { Object.assign(s.subtitles, it.values); }),
@@ -944,15 +950,17 @@ export async function openEditor(id, preloaded) {
             markDirty();
             drawPanel();
           } }, T('+ 여기에 추가')),
-          h('button', { class: 'btn small', disabled: !project.subtitles.length, onclick: saveSrt }, T('SRT 저장'))),
+          h('button', { class: 'btn small', disabled: !project.subtitles.length, onclick: () => saveSubs('srt') }, T('SRT 저장')),
+          h('button', { class: 'btn small', disabled: !project.subtitles.length, onclick: () => saveSubs('vtt') }, T('VTT 저장'))),
         project.subtitles.length ? cues : h('div', { class: 'small muted' }, T('아직 자막이 없습니다.'))),
     ];
   }
 
-  async function saveSrt() {
-    const text = toSRT(mapCues(project.subtitles, ed.segs));
-    const file = await platform.saveText(`${safeFileName(project.name)}.srt`, text, 'srt');
-    if (file) toast(T('SRT 자막 파일을 저장했습니다.'));
+  async function saveSubs(ext) {
+    const cues = mapCues(project.subtitles, ed.segs);
+    const text = ext === 'vtt' ? toVTT(cues) : toSRT(cues);
+    const file = await platform.saveText(`${safeFileName(project.name)}.${ext}`, text, ext);
+    if (file) toast(ext === 'vtt' ? T('VTT 자막 파일을 저장했습니다.') : T('SRT 자막 파일을 저장했습니다.'));
   }
 
   // ---------------- export
@@ -1032,7 +1040,7 @@ export async function openEditor(id, preloaded) {
           await window.keycast.writeText(srtPath, srtText);
           srtNote = T(' + SRT 자막');
         } else if (prefs.srt && project.subtitles.length && !isDesktop) {
-          await saveSrt();
+          await saveSubs('srt');
         }
         body.replaceChildren(
           h('div', { class: 'done' },
