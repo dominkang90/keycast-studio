@@ -360,6 +360,9 @@ export async function openEditor(id, preloaded) {
 
   const loop = () => {
     ed.raf = requestAnimationFrame(loop);
+    // While a video is being saved the preview is covered and would only take the graphics card
+    // from the export (measured: the file-reading route fell to about 30 fps while the window had focus).
+    if (ed.abort) return;
     const t = screen.currentTime || 0;
     const segs = ed.segs;
     if (!screen.paused) {

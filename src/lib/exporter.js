@@ -385,11 +385,12 @@ async function exportExact(o, { screen, webcam, W, H, audioCtx, plan }) {
 
 // ------------------------------------------------------------------ fast export
 
-// Up to this size the decoded frames draw quickly enough that reading the file beats playing it
-// (11 s at 1920x1200: 6.2 s instead of 11.4 s). Larger recordings, such as 2880x1800, draw too
-// slowly on common graphics chips (22.5 s instead of 11.6 s) and are played back instead.
-// Checked again in v2.13 with zooms: 2880x1800 to 1080p60 took 29-32 s read, 16 s played.
-const FAST_MAX_PIXELS = 1920 * 1200;
+// Up to this size reading the file beats playing it. Measured in v2.13.1 on an Intel Arc 140V,
+// 15 s with two zooms to 1080p60: 1920x1200 92-129 fps read vs 57 played, 2880x1800 72-90 vs 56-59,
+// 3840x2400 17-18 vs 20-22 (so 4K is still played). Earlier measurements that found 2880x1800
+// slower to read were taken while the editor preview kept redrawing the large picture behind the
+// export dialog; it now pauses during an export.
+const FAST_MAX_PIXELS = 2880 * 1800;
 
 function canExportFast(project, screen, fast) {
   if (typeof window === 'undefined' || !window.VideoDecoder) return false;

@@ -356,6 +356,7 @@ async function bench() {
       console.log(`bench draw moving blur ${blur} ${Math.round(120000 / (performance.now() - t0))} fps`);
     }
     p.settings.zoom.motionBlur = 0.5;
+    ed.abort = new AbortController(); // the export dialog pauses the preview this way
     for (const [name, fast] of [['exact', false], ['fast', 'force'], ['exact', false], ['fast', 'force']]) {
       const writer = await platform.writerForPath(await api.selftestPath(`bench-${name}.mp4`));
       t0 = performance.now();
@@ -363,6 +364,7 @@ async function bench() {
       const s = (performance.now() - t0) / 1000;
       console.log(`bench ${name} ${s.toFixed(1)}s = ${Math.round(p.durationMs / 1000 * 60 / s)} fps, ${writer.bytes} bytes`);
     }
+    ed.abort = null;
     stopEditor();
     await platform.deleteProject(p.id).catch(() => {});
   } catch (err) {
