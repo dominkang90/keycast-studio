@@ -13,6 +13,7 @@ import { HangulComposer, hangulText, jamoForKey } from '../src/lib/hangul.js';
 import { readExtension, applyBackground, EXAMPLE_EXTENSION } from '../src/lib/extensions.js';
 import { findSilences, busyTimes } from '../src/lib/silence.js';
 import { fastHealthAfter, fastSkipped, exportPace } from '../src/lib/export-health.js';
+import { tileTimes } from '../src/lib/thumbs.js';
 
 const require = createRequire(import.meta.url);
 const { patchWebmDuration, locateInfo } = require('../electron/webm.cjs');
@@ -532,6 +533,17 @@ test('export: speed and time left appear once there is enough to tell', () => {
   const p = exportPace(0.5, 60, 10); // 30 s of video in 10 s
   assert.equal(p.speed, 3);
   assert.equal(p.left, 10);
+});
+
+test('timeline pictures: enough tiles to fill the row, each at its middle time', () => {
+  const t = tileTimes(800, 38, 16 / 10, 60); // 800 px row, 38 px tall, 16:10 recording, one minute
+  assert.equal(t.length, Math.ceil(800 / (38 * 1.6)));
+  assert.equal(t[0], Math.round((0.5 / t.length) * 600) / 10);
+  assert.ok(t.every((x, i) => i === 0 || x > t[i - 1]));
+  assert.ok(t[t.length - 1] < 60);
+  assert.equal(tileTimes(100000, 10, 1, 10).length, 48); // never more than 48
+  assert.deepEqual(tileTimes(0, 38, 1.6, 60), []);
+  assert.deepEqual(tileTimes(800, 38, 1.6, 0), []);
 });
 
 test('every interface text has an English translation', async () => {

@@ -131,7 +131,11 @@ export async function selfTest() {
     ok('key bubbles', ed.derived.groups.length >= 2, ed.derived.groups.map((g) => g.items.map((i) => i.keys.join('+')).join(' ')).join(' | '));
     ok('auto zoom', p.zooms.length >= 1, p.zooms.map((z) => `${z.start.toFixed(2)}-${z.end.toFixed(2)}`).join(','));
     ed.screen.currentTime = 1.5;
-    await sleep(700);
+    // The video row of the timeline carries pictures read from the recording.
+    await waitFor(() => ed.filmstrip?.tiles.length && ed.filmstrip.tiles.every((x) => x.canvas), 15000);
+    const tiles = ed.filmstrip?.tiles || [];
+    ok('timeline pictures', tiles.length >= 3 && tiles.every((x) => x.canvas?.width > 0), `${tiles.filter((x) => x.canvas).length}/${tiles.length} pictures${ed.filmstrip?.failed ? ' (could not read the file)' : ''}`);
+    await sleep(300);
     await shot('editor');
 
     const formats = exportFormats();

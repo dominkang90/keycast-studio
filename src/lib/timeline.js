@@ -7,6 +7,8 @@ import { T, lang } from './i18n.js';
 const GUTTER = 64;
 const RULER = 24;
 const TRACK = 28;
+// The video row is taller: it carries small pictures of the recording.
+const CLIP_TRACK = 46;
 const TRACKS = ['clip', 'speed', 'zoom', 'notes', 'audio', 'keys', 'subs'];
 const LABELS = { clip: T('영상'), speed: T('속도'), zoom: T('줌'), notes: T('주석'), audio: T('소리'), keys: T('키'), subs: T('자막') };
 // Which list of the project each row shows, and what its blocks are called when selected.
@@ -54,7 +56,17 @@ export class Timeline {
   get width() { return this.canvas.clientWidth; }
   x(t) { return GUTTER + (t / this.duration) * (this.width - GUTTER - 10); }
   t(x) { return Math.min(this.duration, Math.max(0, ((x - GUTTER) / (this.width - GUTTER - 10)) * this.duration)); }
-  rowY(name) { return RULER + this.tracks.indexOf(name) * TRACK; }
+  rowH(name) { return name === 'clip' ? CLIP_TRACK : TRACK; }
+  rowY(name) {
+    let y = RULER;
+    for (const n of this.tracks) { if (n === name) return y; y += this.rowH(n); }
+    return y;
+  }
+  rowAt(y) {
+    let top = RULER;
+    for (const n of this.tracks) { if (y < top + this.rowH(n)) return n; top += this.rowH(n); }
+    return null;
+  }
 
   /** The rows shown: the recording, rows with something in them, and the row the open panel works on. */
   get tracks() {
@@ -67,6 +79,9 @@ export class Timeline {
     return rows;
   }
 
+  /** Pictures for the video row (see thumbs.js). */
+  setFilmstrip(strip) { this.strip = strip; this.render(); }
+
   setFocus(row) { if (this.focus !== row) { this.focus = row; this.render(); } }
 
   setData(project, derived) { this.project = project; this.derived = derived; this.render(); }
@@ -77,7 +92,7 @@ export class Timeline {
     const r = this.canvas.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
-    const row = y < RULER ? 'ruler' : this.tracks[Math.floor((y - RULER) / TRACK)] || null;
+    const row = y < RULER ? 'ruler' : this.rowAt(y);
     const res = { x, y, row, t: this.t(x) };
     const p = this.project;
     if (!p) return res;
@@ -220,12 +235,45 @@ export class Timeline {
     }
   }
 
+  /** Lays the recording's pictures along the video row; false when there are none (yet). */
+  drawFilmstrip(top, height, W, dpr) {
+    const strip = this.strip;
+    if (!strip || strip.failed) return false;
+    const left = GUTTER;
+    const width = W - GUTTER - 10;
+    strip.layout(width, height, this.duration, dpr);
+    const tiles = strip.tiles;
+    if (!tiles.length || !tiles.some((x) => x.canvas)) return false;
+    const ctx = this.ctx;
+    ctx.save();
+    roundRect(ctx, left, top, width, height, 4);
+    ctx.clip();
+    const tw = width / tiles.length;
+    tiles.forEach((tile, i) => {
+      const x = left + i * tw;
+      const c = tile.canvas;
+      if (!c) { ctx.fillStyle = 'rgba(237,237,237,0.06)'; ctx.fillRect(x, top, tw, height); return; }
+      // cover the tile, keeping the picture's shape
+      const k = Math.max(tw / c.width, height / c.height);
+      const sw = tw / k;
+      const sh = height / k;
+      ctx.drawImage(c, (c.width - sw) / 2, (c.height - sh) / 2, sw, sh, x, top, tw + 0.5, height);
+    });
+    // a thin seam between pictures, and a soft shade so blocks and labels on top stay readable
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    for (let i = 1; i < tiles.length; i++) ctx.fillRect(Math.round(left + i * tw), top, 1, height);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(left, top, width, height);
+    ctx.restore();
+    return true;
+  }
+
   render() {
     const c = this.canvas;
     const dpr = window.devicePixelRatio || 1;
     const W = c.clientWidth;
     const tracks = this.tracks;
-    const H = RULER + tracks.length * TRACK + 6;
+    const H = RULER + tracks.reduce((sum, n) => sum + this.rowH(n), 0) + 6;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
       c.width = Math.round(W * dpr);
       c.height = Math.round(H * dpr);
@@ -260,44 +308,55 @@ export class Timeline {
     for (const name of tracks) {
       const y = this.rowY(name);
       ctx.fillStyle = INK.row;
-      roundRect(ctx, GUTTER, y + 2, W - GUTTER - 10, TRACK - 4, 4);
+      roundRect(ctx, GUTTER, y + 2, W - GUTTER - 10, this.rowH(name) - 4, 4);
       ctx.fill();
       ctx.fillStyle = INK.text3;
       ctx.textAlign = 'left';
-      ctx.fillText(LABELS[name], 16, y + TRACK / 2);
+      ctx.fillText(LABELS[name], 16, y + this.rowH(name) / 2);
     }
 
     // clip with trim, then the parts cut out of it
     {
       const y = this.rowY('clip');
+      const CH = CLIP_TRACK;
       const xs = this.x(p.trim.start);
       const xe = this.x(p.trim.end);
-      // the recording itself: a neutral bar with two bright handles for the ends
-      ctx.fillStyle = 'rgba(237,237,237,0.16)';
-      roundRect(ctx, xs, y + 4, xe - xs, TRACK - 8, 4);
+      // the recording itself: its pictures (when they can be read), else a neutral bar
+      const pictures = this.drawFilmstrip(y + 4, CH - 8, W, dpr);
+      ctx.fillStyle = pictures ? 'rgba(237,237,237,0.05)' : 'rgba(237,237,237,0.16)';
+      roundRect(ctx, xs, y + 4, xe - xs, CH - 8, 4);
       ctx.fill();
+      if (pictures) { ctx.strokeStyle = 'rgba(237,237,237,0.28)'; ctx.stroke(); }
+      // two bright handles for the ends
       ctx.fillStyle = INK.text;
-      roundRect(ctx, xs, y + 4, 4, TRACK - 8, 2);
+      roundRect(ctx, xs, y + 4, 4, CH - 8, 2);
       ctx.fill();
-      roundRect(ctx, xe - 4, y + 4, 4, TRACK - 8, 2);
+      roundRect(ctx, xe - 4, y + 4, 4, CH - 8, 2);
       ctx.fill();
-      ctx.fillStyle = INK.text2;
       // Screen names come from Windows in its own language; show the app's word for a screen instead.
       const label = p.source?.kind === 'screen' ? T('전체 화면') : p.source?.name ? truncate(p.source.name, 40) : T('화면');
-      ctx.fillText(label, xs + 12, y + TRACK / 2);
+      if (pictures) {
+        // a small dark tag keeps the name readable on top of the pictures
+        const lw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = 'rgba(16,16,18,0.72)';
+        roundRect(ctx, xs + 8, y + 9, lw, 18, 4);
+        ctx.fill();
+      }
+      ctx.fillStyle = pictures ? INK.text : INK.text2;
+      ctx.fillText(label, xs + 14, pictures ? y + 18 : y + CH / 2);
       for (const cut of p.cuts || []) {
         const sel = this.selected?.kind === 'cut' && this.selected.id === cut.id;
         const cx = this.x(cut.start);
         const cw = Math.max(4, this.x(cut.end) - cx);
         ctx.fillStyle = INK.row;
-        roundRect(ctx, cx, y + 4, cw, TRACK - 8, 3);
+        roundRect(ctx, cx, y + 4, cw, CH - 8, 3);
         ctx.fill();
         ctx.globalAlpha = sel ? 0.6 : 0.34;
         ctx.fillStyle = INK.cut;
         ctx.fill();
         ctx.globalAlpha = 1;
         if (sel) { ctx.strokeStyle = INK.cut; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1; }
-        if (cw > 22) { ctx.fillStyle = INK.text; ctx.fillText('✂', cx + 5, y + TRACK / 2); }
+        if (cw > 22) { ctx.fillStyle = INK.text; ctx.fillText('✂', cx + 5, y + CH / 2); }
       }
     }
 
@@ -325,7 +384,7 @@ export class Timeline {
     ctx.fillStyle = 'rgba(20,20,21,0.66)';
     ctx.fillRect(GUTTER, RULER, this.x(p.trim.start) - GUTTER, H - RULER);
     ctx.fillRect(this.x(p.trim.end), RULER, W - 10 - this.x(p.trim.end), H - RULER);
-    const clipBottom = this.rowY('clip') + TRACK;
+    const clipBottom = this.rowY('clip') + CLIP_TRACK;
     for (const cut of p.cuts || []) ctx.fillRect(this.x(cut.start), clipBottom, this.x(cut.end) - this.x(cut.start), H - clipBottom);
 
     // playhead

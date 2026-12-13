@@ -10,6 +10,7 @@ import { findSilences, busyTimes } from '../lib/silence.js';
 import { toSRT, toVTT, SUBTITLE_STYLES } from '../lib/subtitles.js';
 import { exportVideo, exportFormats } from '../lib/exporter.js';
 import { exportPace } from '../lib/export-health.js';
+import { Filmstrip } from '../lib/thumbs.js';
 import { setLabel } from '../lib/icons.js';
 import { segments, outDuration, srcToOut, segIndexAt, mapCues, syncAudios } from '../lib/timemap.js';
 import { h, toast, app, mount, topbar, inlineSwitch, rangeField, selectField, segField, colorField, positionField, formatBytes, safeFileName, more, askConfirm } from './dom.js';
@@ -62,6 +63,7 @@ export function stopEditor() {
     v.load();
   }
   ed.abort?.abort();
+  ed.filmstrip?.dispose();
   window.removeEventListener('keydown', ed.onKey);
   state.editor = null;
 }
@@ -295,6 +297,9 @@ export async function openEditor(id, preloaded) {
     onChange: () => { markDirty(); drawPanel(); },
     onAdd: (kind, t) => addItem(kind, t),
   });
+  // Small pictures of the recording along the video row (read from the file in the background).
+  ed.filmstrip = new Filmstrip(screenUrl, () => { if (state.editor === ed) timeline.render(); });
+  timeline.setFilmstrip(ed.filmstrip);
 
   /** New cut-out part, speed region, note or sound at time t. */
   async function addItem(kind, t, extra = {}) {
