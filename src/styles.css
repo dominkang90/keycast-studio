@@ -168,6 +168,9 @@ input[type="color"] { width: 36px; height: 28px; padding: 0; border: 1px solid v
 .transport { display: flex; align-items: center; gap: var(--s3); height: 56px; padding: 0 var(--s4); border-top: 1px solid var(--line); background: var(--bg); }
 .transport .time { font: var(--t-small)/1 var(--mono); color: var(--text-2); min-width: 128px; }
 .transport .small { font-family: var(--mono); color: var(--text-3); }
+.transport .zoom-ctl { display: flex; align-items: center; gap: 2px; }
+.transport .zoom-ctl .btn { min-width: 32px; padding-inline: 8px; }
+.transport .zoom-level { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 .play { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--text); color: var(--bg-deep); display: grid; place-items: center; transition: background-color var(--fast) var(--ease), transform var(--fast) var(--ease); }
 .play:hover { background: #fff; }
 .play:active { transform: scale(0.96); }

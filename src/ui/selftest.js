@@ -137,6 +137,28 @@ export async function selfTest() {
     ok('timeline pictures', tiles.length >= 3 && tiles.every((x) => x.canvas?.width > 0), `${tiles.filter((x) => x.canvas).length}/${tiles.length} pictures${ed.filmstrip?.failed ? ' (could not read the file)' : ''}`);
     await sleep(300);
     await shot('editor');
+    // Timeline zoom: 4x around 1.5 s, the pictures are made again for the part shown, then back to all.
+    {
+      const tl = ed.timeline;
+      tl.zoomBy(4, 1.5);
+      const span = tl.viewSpan;
+      await waitFor(() => ed.filmstrip.span === span && ed.filmstrip.tiles.every((x) => x.canvas), 15000);
+      const fs = ed.filmstrip;
+      ok('timeline zoom', Math.abs(tl.zoomLevel - 4) < 0.01 && fs.from >= 0 && fs.tiles[0].t >= tl.viewStart && fs.tiles.at(-1).t <= tl.viewStart + span,
+        `${tl.zoomLevel.toFixed(2)}x, ${tl.viewStart.toFixed(2)}-${(tl.viewStart + span).toFixed(2)}s, ${fs.tiles.length} pictures`);
+      await sleep(200);
+      await shot('editor-zoom');
+      // the wheel as a person uses it: Ctrl+wheel zooms, a plain wheel then scrolls along
+      const r = tl.canvas.getBoundingClientRect();
+      const at = { clientX: r.left + r.width / 2, clientY: r.top + 40, bubbles: true, cancelable: true };
+      const before = tl.zoomLevel;
+      tl.canvas.dispatchEvent(new WheelEvent('wheel', { ...at, ctrlKey: true, deltaY: -200 }));
+      const zoomed = tl.zoomLevel;
+      const s0 = tl.viewStart;
+      tl.canvas.dispatchEvent(new WheelEvent('wheel', { ...at, deltaY: 120 }));
+      ok('timeline wheel', zoomed > before && tl.viewStart > s0, `${before.toFixed(2)}x -> ${zoomed.toFixed(2)}x, start ${s0.toFixed(2)} -> ${tl.viewStart.toFixed(2)}s`);
+      tl.fit();
+    }
 
     const formats = exportFormats();
     ok('export formats', formats.length > 0, formats.map((f) => f.mime).join(' | '));

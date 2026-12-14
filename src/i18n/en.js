@@ -46,7 +46,12 @@ export default {
   "사용설명서 열기": "Open the user guide",
 
   // editor: top bar and timeline
-  "클릭해서 이동 · 줄을 더블클릭하면 그 줄에 추가 · 블록을 끌어 옮기고 끝을 끌어 늘리기 · 선택 후 Delete로 삭제 · Space 재생 · Ctrl+Z 되돌리기": "Click to seek · double-click a row to add to it · drag a block to move it, drag its end to resize · Delete removes the selection · Space plays · Ctrl+Z undoes",
+  "클릭해서 이동 · 줄을 더블클릭하면 그 줄에 추가 · 블록을 끌어 옮기고 끝을 끌어 늘리기 · 선택 후 Delete로 삭제 · Ctrl+휠 확대 · Space 재생 · Ctrl+Z 되돌리기": "Click to seek · double-click a row to add to it · drag a block to move it, drag its end to resize · Delete removes the selection · Ctrl+wheel zooms · Space plays · Ctrl+Z undoes",
+  "타임라인 확대 정도": "Timeline zoom level",
+  "타임라인 축소 (-)": "Zoom the timeline out (-)",
+  "타임라인 확대 (=) · Ctrl+휠": "Zoom the timeline in (=) · Ctrl+wheel",
+  "고른 블록에 맞추기, 없으면 전체 보기 (F)": "Fit the selected block, or show everything (F)",
+  "맞추기": "Fit",
   "⤓ 내보내기": "⤓ Export",
   "다시 하기 (Ctrl+Y)": "Redo (Ctrl+Y)",
   "되돌리기 (Ctrl+Z)": "Undo (Ctrl+Z)",

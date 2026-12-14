@@ -293,7 +293,18 @@ export async function openEditor(id, preloaded) {
   screen.addEventListener('pause', () => { setLabel(playBtn, '▶'); });
   screen.addEventListener('error', () => toast(T('영상 파일을 열지 못했습니다. 녹화가 비어 있을 수 있습니다.'), true));
 
+  // Timeline zoom: − / level / + / fit. Ctrl+wheel on the timeline does the same.
+  const zoomLabel = h('span', { class: 'small zoom-level', title: T('타임라인 확대 정도') }, '100%');
+  const zoomOut = h('button', { class: 'btn small ghost', title: T('타임라인 축소 (-)'), onclick: () => timeline.zoomBy(1 / 1.6) }, '−');
+  const zoomIn = h('button', { class: 'btn small ghost', title: T('타임라인 확대 (=) · Ctrl+휠'), onclick: () => timeline.zoomBy(1.6) }, '+');
+  const zoomFit = h('button', { class: 'btn small ghost', title: T('고른 블록에 맞추기, 없으면 전체 보기 (F)'), onclick: () => timeline.fit() }, T('맞추기'));
+  const showZoom = (level) => {
+    zoomLabel.textContent = `${Math.round(level * 100)}%`;
+    zoomOut.disabled = level <= 1.001;
+  };
+  showZoom(1);
   const timeline = new Timeline(timelineCanvas, {
+    onView: (level) => showZoom(level),
     onSeek: (t) => seek(t),
     onSelect: (sel) => {
       ed.selected = sel;
@@ -303,6 +314,7 @@ export async function openEditor(id, preloaded) {
     onChange: () => { markDirty(); drawPanel(); },
     onAdd: (kind, t) => addItem(kind, t),
   });
+  ed.timeline = timeline;
   // Small pictures of the recording along the video row (read from the file in the background).
   ed.filmstrip = new Filmstrip(screenUrl, () => { if (state.editor === ed) timeline.render(); });
   timeline.setFilmstrip(ed.filmstrip);
@@ -429,6 +441,12 @@ export async function openEditor(id, preloaded) {
     if (e.ctrlKey && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) { e.preventDefault(); timeTravel(ed.future, ed.history); }
     if (e.code === 'KeyS' && !e.ctrlKey && !e.altKey) addItem('cut', screen.currentTime);
     if (e.code === 'KeyK' && !e.ctrlKey && !e.altKey) setKeysShown(!project.settings.keys.enabled);
+    // timeline zoom: = / - and F (fit the selected block, or the whole recording)
+    if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') timeline.zoomBy(1.6);
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract') timeline.zoomBy(1 / 1.6);
+      if (e.code === 'KeyF') timeline.fit();
+    }
   };
   window.addEventListener('keydown', ed.onKey);
 
@@ -1152,10 +1170,11 @@ export async function openEditor(id, preloaded) {
           playBtn,
           timeLabel,
           h('div', { class: 'grow' }),
+          h('div', { class: 'zoom-ctl' }, zoomOut, zoomLabel, zoomIn, zoomFit),
           keysToggle,
           sizeLabel),
         h('div', { class: 'timeline-wrap' }, timelineCanvas,
-          h('div', { class: 'timeline-help' }, T('클릭해서 이동 · 줄을 더블클릭하면 그 줄에 추가 · 블록을 끌어 옮기고 끝을 끌어 늘리기 · 선택 후 Delete로 삭제 · Space 재생 · Ctrl+Z 되돌리기')))),
+          h('div', { class: 'timeline-help' }, T('클릭해서 이동 · 줄을 더블클릭하면 그 줄에 추가 · 블록을 끌어 옮기고 끝을 끌어 늘리기 · 선택 후 Delete로 삭제 · Ctrl+휠 확대 · Space 재생 · Ctrl+Z 되돌리기')))),
       h('aside', { class: 'side' }, sideTabs, sideSub, sideBody)));
 
   drawTabs();

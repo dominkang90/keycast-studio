@@ -546,6 +546,44 @@ test('timeline pictures: enough tiles to fill the row, each at its middle time',
   assert.deepEqual(tileTimes(800, 38, 1.6, 0), []);
 });
 
+test('timeline pictures follow a zoomed-in view', () => {
+  const t = tileTimes(800, 38, 1.6, 10, 30); // 10 s shown, starting at 0:30
+  assert.ok(t[0] > 30 && t[t.length - 1] < 40);
+  const fine = tileTimes(800, 38, 1.6, 0.5, 2); // half a second across: finer than a tenth
+  assert.equal(new Set(fine).size, fine.length);
+});
+
+test('timeline zoom: keeps the time under the pointer, stays inside the recording, fits a block', async () => {
+  globalThis.ResizeObserver ??= class { observe() {} };
+  globalThis.window ??= { devicePixelRatio: 1 };
+  const { Timeline } = await import('../src/lib/timeline.js');
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => ({ width: 10 })), set: (o, k, v) => { o[k] = v; return true; } });
+  const canvas = { clientWidth: 1074, width: 0, height: 0, style: {}, getContext: () => ctx, addEventListener() {} };
+  let level = 0;
+  const tl = new Timeline(canvas, { onView: (l) => { level = l; } });
+  const project = { durationMs: 100000, trim: { start: 0, end: 100 }, cuts: [], speeds: [], zooms: [{ id: 'z', start: 40, end: 44, scale: 2 }], annotations: [], audios: [], subtitles: [], settings: {} };
+  tl.setData(project, null);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  assert.ok(near(tl.t(tl.x(25)), 25));
+  tl.zoomBy(4, 25); // 4x around 0:25
+  assert.ok(near(tl.viewSpan, 25));
+  assert.ok(near(tl.x(25), 64 + 0.25 * tl.inner)); // 0:25 stayed where it was on screen
+  assert.equal(level, 4);
+  tl.setView(90, 25); // past the end: pulled back inside
+  assert.ok(near(tl.viewStart, 75));
+  tl.zoomBy(1e6); // no further than half a second across
+  assert.ok(near(tl.viewSpan, 0.5));
+  tl.select({ kind: 'zoom', id: 'z' });
+  tl.fit();
+  assert.ok(tl.viewStart < 40 && tl.viewStart + tl.viewSpan > 44 && tl.viewSpan < 10);
+  tl.setTime(80); // the playhead ran off the shown part: the view follows it
+  assert.ok(tl.viewStart <= 80 && tl.viewStart + tl.viewSpan >= 80);
+  tl.select(null);
+  tl.fit(); // nothing selected: the whole recording again
+  assert.equal(tl.zoomed, false);
+  assert.equal(level, 1);
+});
+
 test('every interface text has an English translation', async () => {
   const { default: en } = await import('../src/i18n/en.js');
   const { readdirSync } = await import('node:fs');
