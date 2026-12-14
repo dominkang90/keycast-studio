@@ -64,6 +64,8 @@ export function openShortcuts() {
     btn.onclick = () => {
       btn.textContent = T('새 단축키를 누르세요…');
       const grab = (e) => {
+        // 창을 닫은 뒤라면 다음 키를 가로채지 않는다
+        if (!btn.isConnected) { window.removeEventListener('keydown', grab, true); return; }
         if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
         e.preventDefault();
         e.stopPropagation();

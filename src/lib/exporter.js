@@ -281,6 +281,8 @@ async function exportExact(o, { screen, webcam, W, H, audioCtx, plan }) {
       let lastMove = performance.now();
       const finish = () => { if (!finished) { finished = true; resolve(); } };
       o.signal?.addEventListener('abort', () => { cancelled = true; finish(); });
+      // 준비하는 동안 이미 중지를 눌렀으면 abort 이벤트는 다시 오지 않는다
+      if (o.signal?.aborted) { cancelled = true; finish(); return; }
       const jump = (prev, next) => {
         jumping = true;
         (async () => {
@@ -661,27 +663,31 @@ async function exportFast(o, { W, H, plan, src, cam }) {
     const frameUs = 1e6 / fps;
     let lastScreen = null;
     let lastCam = null;
-    for (let slot = 0; slot < total; slot++) {
-      if (cancelled()) break;
-      if (failure) throw failure;
-      if (o.hangFastAt === slot) await dog.race(new Promise(() => {})); // self-test: a decoder that stops answering
-      const s = (await dog.race(screens.next())).value;
-      if (s) { lastScreen?.close(); lastScreen = s.toVideoFrame(); s.close(); }
-      if (cams) {
-        const c = (await dog.race(cams.next())).value;
-        if (c) { lastCam?.close(); lastCam = c.toVideoFrame(); c.close(); }
+    // 실패·멈춤 감지로 빠져도 디코더 프레임을 바로 돌려준다
+    try {
+      for (let slot = 0; slot < total; slot++) {
+        if (cancelled()) break;
+        if (failure) throw failure;
+        if (o.hangFastAt === slot) await dog.race(new Promise(() => {})); // self-test: a decoder that stops answering
+        const s = (await dog.race(screens.next())).value;
+        if (s) { lastScreen?.close(); lastScreen = s.toVideoFrame(); s.close(); }
+        if (cams) {
+          const c = (await dog.race(cams.next())).value;
+          if (c) { lastCam?.close(); lastCam = c.toVideoFrame(); c.close(); }
+        }
+        renderFrame(ctx, { W, H, fps, t: outToSrc(segs, slot / fps), screen: lastScreen, webcam: lastCam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(slot * frameUs), duration: Math.round(frameUs) });
+        venc.encode(frame, { keyFrame: slot % keyEvery === 0 });
+        frame.close();
+        // Let the encoder keep up instead of queueing every frame in memory.
+        while (venc.encodeQueueSize > 16 && !failure) await new Promise((r) => setTimeout(r, 1));
+        dog.tick();
+        if (slot % 4 === 0) o.onProgress?.(slot / total);
       }
-      renderFrame(ctx, { W, H, fps, t: outToSrc(segs, slot / fps), screen: lastScreen, webcam: lastCam, project, derived: o.derived, burnSubtitles: o.burnSubtitles, url: o.url });
-      const frame = new VideoFrame(canvas, { timestamp: Math.round(slot * frameUs), duration: Math.round(frameUs) });
-      venc.encode(frame, { keyFrame: slot % keyEvery === 0 });
-      frame.close();
-      // Let the encoder keep up instead of queueing every frame in memory.
-      while (venc.encodeQueueSize > 16 && !failure) await new Promise((r) => setTimeout(r, 1));
-      dog.tick();
-      if (slot % 4 === 0) o.onProgress?.(slot / total);
+    } finally {
+      lastScreen?.close();
+      lastCam?.close();
     }
-    lastScreen?.close();
-    lastCam?.close();
     await screens.return?.();
     await cams?.return?.();
     if (cancelled()) {
@@ -812,6 +818,7 @@ async function exportRealtime(o) {
         } else resolve();
       };
       o.signal?.addEventListener('abort', () => { cancelled = true; screen.pause(); webcam?.pause(); finish(); });
+      if (o.signal?.aborted) { cancelled = true; finish(); return; }
       const tick = () => {
         if (cancelled) return;
         const t = screen.currentTime;

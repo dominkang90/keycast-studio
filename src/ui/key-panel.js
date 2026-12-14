@@ -22,9 +22,11 @@ export function keyPanel(k, change, redraw) {
   addKey.onclick = () => {
     addKey.textContent = T('추가할 키를 누르세요…');
     const grab = (e) => {
+      window.removeEventListener('keydown', grab, true);
+      // 키를 누르기 전에 패널을 닫았으면 다음 키를 가로채지 않는다(닫힌 편집기에 키를 넣고 저장하지 않게)
+      if (!addKey.isConnected) return;
       e.preventDefault();
       e.stopPropagation();
-      window.removeEventListener('keydown', grab, true);
       const name = keyNameOf(e);
       if (!k.allowed.includes(name)) k.allowed.push(name);
       change(true);

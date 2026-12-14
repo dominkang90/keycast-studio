@@ -48,6 +48,9 @@ export class Timeline {
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
     canvas.addEventListener('pointerup', (e) => this.up(e));
+    // 펜·터치 취소나 창 전환으로 포인터를 잃으면 끌기를 끝낸다(안 그러면 버튼을 떼도 블록이 따라온다)
+    canvas.addEventListener('pointercancel', (e) => this.up(e));
+    canvas.addEventListener('lostpointercapture', (e) => this.up(e));
     canvas.addEventListener('dblclick', (e) => this.dbl(e));
     new ResizeObserver(() => this.render()).observe(canvas);
   }
@@ -126,7 +129,7 @@ export class Timeline {
     } else if (h.item) {
       this.selected = { kind: h.kind, id: h.item.id };
       this.h.onSelect?.(this.selected);
-      this.drag = { mode: 'item', part: h.part, item: h.item, t0: h.t, start: h.item.start, end: h.item.end };
+      this.drag = { mode: 'item', part: h.part, item: h.item, t0: h.t, start: h.item.start, end: h.item.end, words: h.item.words };
     } else {
       if (ROWS[h.row] && this.selected) {
         this.selected = null;
@@ -158,6 +161,12 @@ export class Timeline {
         const len = d.end - d.start;
         it.start = Math.min(Math.max(0, d.start + dt), this.duration - len);
         it.end = it.start + len;
+      }
+      // 자막 낱말 시간도 같이 옮긴다. 길이를 바꾸면 패널에서처럼 낱말 시간을 버린다.
+      if (d.words) {
+        const shift = it.start - d.start;
+        if (d.part === 'body') it.words = d.words.map((w) => ({ ...w, start: w.start + shift, end: w.end + shift }));
+        else delete it.words;
       }
       if (it.auto) it.auto = false;
       d.changed = true;

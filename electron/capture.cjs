@@ -92,6 +92,7 @@ function startWgc({ file, fps, display }) {
   // The monitor is found by its handle (Electron's display id) or else by its bounds in pixels.
   const config = { outputPath: file, fps, displayId: Number(display?.id) || 0, ...(display?.bounds || {}) };
   const proc = spawn(wgcPath(), [JSON.stringify(config)], { windowsHide: true });
+  proc.stdin.on('error', () => {}); // 끝나 가는 프로세스에 'stop'을 쓰다 나는 EPIPE가 앱 오류 창이 되지 않게
   const c = { proc, file, t0: Infinity, out: 0, err: '', closed: null, kind: 'wgc' };
   cap = c;
   c.closed = new Promise((resolve) => proc.on('close', resolve));
@@ -125,6 +126,7 @@ function startFfmpeg({ file, index, fps, display }) {
     file,
   ];
   const proc = spawn(ffmpegPath(), args, { windowsHide: true });
+  proc.stdin.on('error', () => {});
   const c = { proc, file, t0: Infinity, out: 0, err: '', closed: null };
   cap = c;
   c.closed = new Promise((resolve) => proc.on('close', resolve));

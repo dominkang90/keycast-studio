@@ -207,6 +207,17 @@ function createStudio() {
   studio.on('close', (e) => {
     if (MAC && tray && !quitting && !SELFTEST && !process.env.KEYCAST_SMOKE) { e.preventDefault(); studio.hide(); }
   });
+  // 녹화 중 화면 프로세스가 죽으면 recording:end가 오지 않는다: 키 기록·캡처·녹화 막대를 여기서 멈춘다
+  studio.webContents.on('render-process-gone', () => {
+    if (!recordingActive) return;
+    recordingActive = false;
+    capture.abort();
+    stopInput();
+    unregisterShortcuts();
+    closeRecordingWindows();
+    drawTray();
+    if (studio && !studio.isDestroyed()) { studio.webContents.reload(); studio.show(); }
+  });
   studio.on('closed', () => {
     studio = null;
     dropUnfinishedExports();
@@ -365,7 +376,9 @@ function openToolbar(display) {
   toolbar.setContentProtection(true); // keep the controls out of the recording
   toolbar.loadURL(`${UI_ORIGIN}/toolbar.html`);
   toolbar.webContents.once('did-finish-load', () => sendKeysVisible());
-  toolbar.on('closed', () => { toolbar = null; });
+  // 닫힌 옛 창의 closed가 늦게 와서 새로 연 창의 참조를 지우지 않게
+  const bar = toolbar;
+  bar.on('closed', () => { if (toolbar === bar) toolbar = null; });
 }
 
 // ---------------------------------------------------------------- live key display while recording
@@ -409,7 +422,8 @@ function openOverlay(display, settings, protect = true) {
   // In keys-only mode other recorders and screen sharing are meant to see them.
   overlay.setContentProtection(protect);
   overlay.loadURL(`${UI_ORIGIN}/overlay.html#${encodeURIComponent(JSON.stringify(settings || {}))}`);
-  overlay.on('closed', () => { overlay = null; });
+  const ov = overlay;
+  ov.on('closed', () => { if (overlay === ov) overlay = null; });
 }
 
 function closeRecordingWindows() {
@@ -942,7 +956,8 @@ function registerIpc() {
     const w = writers.get(handle);
     if (!w) return null;
     writers.delete(handle);
-    if (!w.error) await new Promise((r) => w.stream.end(r));
+    // 마지막 쓰기 오류는 end 콜백으로만 온다: 놓치면 잘린 파일을 저장됨으로 알린다
+    if (!w.error) await new Promise((r) => w.stream.end((err) => { if (err) w.error = err; r(); }));
     if (w.error) throw w.error; // the file is incomplete: do not report it as saved
     if (opts.durationMs && /\.webm$/i.test(w.file)) {
       try { await patchWebmDuration(w.file, opts.durationMs); } catch (err) { console.warn('duration patch failed', err); }
@@ -1041,12 +1056,19 @@ function registerIpc() {
     to = granted(to);
     if (from === to) return to;
     // The save window has already asked whether to replace a file with the same name.
-    await fsp.rm(to, { force: true });
+    // rename·copyFile이 같은 이름을 덮어쓴다: 미리 지우면 옮기다 실패할 때 원래 파일까지 잃는다.
     try {
       await fsp.rename(from, to);
     } catch (err) {
       if (err.code !== 'EXDEV') throw err;
-      await fsp.copyFile(from, to);
+      const part = `${to}.part`;
+      try {
+        await fsp.copyFile(from, part);
+        await fsp.rename(part, to);
+      } catch (e) {
+        await fsp.rm(part, { force: true }).catch(() => {});
+        throw e;
+      }
       await fsp.rm(from, { force: true });
     }
     return to;
@@ -1209,6 +1231,8 @@ if (!single) {
   app.quit();
 } else {
   app.on('second-instance', showStudio);
+  // macOS: 창을 닫아(숨겨) 둔 뒤 Dock 아이콘을 누르면 다시 연다
+  app.on('activate', () => showStudio(true));
 
   app.whenReady().then(async () => {
     // KEYCAST_MEDIA_ROOT points a test or demo run at its own folder instead of the user's recordings.
@@ -1249,7 +1273,8 @@ if (!single) {
     if (quitAfterRecording) return;
     quitAfterRecording = true;
     studio.webContents.send('recorder:command', 'stop');
-    setTimeout(() => app.exit(0), 60000); // never keep the app from quitting for good
+    // never keep the app from quitting for good (app.exit skips will-quit, so clean up here)
+    setTimeout(() => { capture.abort(); stopInput(); app.exit(0); }, 60000);
   });
 
   app.on('will-quit', () => {

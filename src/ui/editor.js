@@ -68,7 +68,10 @@ export function stopEditor() {
   state.editor = null;
 }
 
+// 열기를 빨리 두 번 하면 늦게 끝난 쪽만 편집기가 된다(먼저 연 편집기가 남아 저장을 덮어쓰지 않게).
+let openSeq = 0;
 export async function openEditor(id, preloaded) {
+  const my = ++openSeq;
   stopEditor();
   // The small start window is for the home screen only: editing always gets the full window.
   document.body.classList.remove('compact');
@@ -77,10 +80,13 @@ export async function openEditor(id, preloaded) {
   try {
     project = migrate(preloaded || await platform.loadProject(id));
   } catch (err) {
+    if (my !== openSeq) return;
     toast(T('녹화를 열지 못했습니다: {0}', err.message), true);
     showHome();
     return;
   }
+  if (my !== openSeq) return;
+  stopEditor();
   const screenUrl = platform.mediaUrl(project.id, project.files.screen);
   const webcamUrl = platform.mediaUrl(project.id, project.files.webcam);
   const screen = h('video', { preload: 'auto', playsInline: true, src: screenUrl });
@@ -1042,12 +1048,18 @@ export async function openEditor(id, preloaded) {
       const name = `${safeFileName(snap.name)}.${format.ext}`;
       // Desktop "내보내기 설정…": make the file first, ask where it goes when it is done.
       const later = isDesktop && !quick;
-      const writer = await platform.exportWriter(name, format.ext, format.mime, quick ? 'quick' : later ? 'later' : 'ask');
+      // 저장 창을 기다리는 동안 두 번 눌러 내보내기가 둘 돌지 않게 먼저 잡아 둔다
+      ed.exporting = true;
+      let writer = null;
+      try {
+        writer = await platform.exportWriter(name, format.ext, format.mime, quick ? 'quick' : later ? 'later' : 'ask');
+      } finally {
+        if (!writer) ed.exporting = false;
+      }
       close();
       if (!writer) return;
       const card = exportCard(quick ? T('영상 저장') : T('영상 내보내기'));
       ed.abort = new AbortController();
-      ed.exporting = true;
       let started = performance.now();
       let routeNote = '';
       card.actions(h('button', { class: 'btn small', onclick: () => ed.abort?.abort() }, T('중지')));
@@ -1100,8 +1112,13 @@ export async function openEditor(id, preloaded) {
         if (gif) {
           // a GIF carries no separate subtitle file
         } else if (prefs.srt && snap.subtitles.length && isDesktop && path) {
-          await window.keycast.writeText(path.replace(/\.[^.\\/]+$/, '.srt'), srtText);
-          srtNote = T(' + SRT 자막');
+          // 영상은 이미 저장됐다: 자막 파일만 못 쓴 것을 "내보내지 못함"으로 알리지 않는다
+          try {
+            await window.keycast.writeText(path.replace(/\.[^.\\/]+$/, '.srt'), srtText);
+            srtNote = T(' + SRT 자막');
+          } catch (err) {
+            toast(T('SRT 자막 파일을 쓰지 못했습니다: {0}', err.message || err), true);
+          }
         } else if (prefs.srt && snap.subtitles.length && !isDesktop) {
           await saveSubs('srt');
         }

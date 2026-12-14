@@ -643,6 +643,7 @@ export default {
   "다 만들었습니다": "Fatto",
   "저장할 곳을 고르세요.": "Scegli dove salvarlo.",
   "옮기지 못했습니다: {0}": "Impossibile spostarlo: {0}",
+  "SRT 자막 파일을 쓰지 못했습니다: {0}": "Impossibile scrivere il file di sottotitoli SRT: {0}",
   "아직 저장하지 않았습니다.": "Non ancora salvato.",
   "길이 {0} · 내보내는 동안 편집을 계속할 수 있고, 다 되면 저장할 곳을 묻습니다.": "Durata {0} · Puoi continuare a modificare durante l’esportazione; alla fine scegli dove salvarlo.",
   "길이 {0} · 내보내는 동안 편집을 계속할 수 있습니다.": "Durata {0} · Puoi continuare a modificare durante l’esportazione.",

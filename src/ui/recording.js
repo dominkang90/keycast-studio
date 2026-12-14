@@ -26,9 +26,17 @@ function morph(update) {
   return document.startViewTransition(update).finished.catch(() => {});
 }
 
+// 카운트다운 중(state.recorder가 아직 없을 때) 트레이·버튼으로 또 눌러 녹화가 둘 생기지 않게
+let starting = false;
 export async function startRecording() {
+  if (starting || state.recorder) return;
   const source = state.sources.find((s) => s.id === state.sourceId);
   if (!source) { toast(T('녹화할 화면을 먼저 고르세요.'), true); return; }
+  starting = true;
+  try { await beginRecording(source); } finally { starting = false; }
+}
+
+async function beginRecording(source) {
   const o = state.options;
   if (o.countdown && isDesktop) await countdown();
   const rec = new Recorder({
