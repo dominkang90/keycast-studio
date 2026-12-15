@@ -389,6 +389,60 @@ export async function selfTest() {
   } catch (err) {
     ok('outside video opens in the editor', false, err?.stack || String(err));
   }
+  // 녹화 도중 캡처 프로그램이 죽어도 앞서 찍은 부분은 남는다: 한 번 일시정지해 첫 조각을 닫고,
+  // 두 번째 조각을 찍는 중에 캡처를 강제로 끝낸 뒤 멈춘다.
+  if (state.info?.ffmpeg) {
+    let lostId = null;
+    try {
+      state.options = { micId: '', systemAudio: false, webcamId: '', liveOverlay: false, countdown: false };
+      await startRecording();
+      const rec = state.recorder;
+      await sleep(2500);
+      rec.togglePause();
+      await waitFor(() => rec.paused && !rec.busy, 10000);
+      rec.togglePause();
+      await waitFor(() => !rec.paused && !rec.busy, 10000);
+      await sleep(1500);
+      const killed = await api.selftestKillCapture();
+      const paused = await waitFor(() => rec.lost && rec.paused && !rec.busy, 10000);
+      await stopRecording();
+      await waitFor(() => state.editor, 20000);
+      const ed3 = state.editor;
+      lostId = ed3?.project.id;
+      if (ed3) await waitFor(() => ed3.screen.readyState >= 2, 15000);
+      ok('capture lost mid-recording keeps what was recorded', killed && paused && !!ed3 && ed3.project.durationMs > 2000 && ed3.screen.readyState >= 2,
+        ed3 ? `${ed3.project.durationMs}ms, ${rec.segs.length} piece(s) kept` : `killed=${killed} paused=${paused}, nothing saved`);
+    } catch (err) {
+      ok('capture lost mid-recording keeps what was recorded', false, err?.stack || String(err));
+    }
+    stopEditor();
+    if (lostId) await platform.deleteProject(lostId).catch(() => {});
+  }
+  // 디스크가 거의 차면 녹화를 스스로 멈추고 저장한다(남은 공간 기준을 일부러 아주 크게 둔다).
+  {
+    let diskId = null;
+    try {
+      state.options = { micId: '', systemAudio: false, webcamId: '', liveOverlay: false, countdown: false };
+      await startRecording();
+      await api.selftestDiskStop(1e18);
+      await waitFor(() => !state.recorder && state.editor, 30000);
+      const ed4 = state.editor;
+      diskId = ed4?.project.id;
+      ok('low disk stops and saves the recording', !!ed4 && ed4.project.durationMs > 1000, ed4 ? `${ed4.project.durationMs}ms saved` : 'nothing saved');
+    } catch (err) {
+      ok('low disk stops and saves the recording', false, err?.stack || String(err));
+    }
+    await api.selftestDiskStop(800 * 1024 * 1024);
+    stopEditor();
+    // 문제 보고 파일: 방금 녹화의 진단(diagnostics.json)이 들어간다.
+    try {
+      const made = await platform.makeReport({ title: 't', body: 'b {file}' });
+      ok('problem report file', !!made?.file && made.recordings >= 1, `${String(made?.file).split(/[\\/]/).pop()}, ${made?.recordings} recording(s)`);
+    } catch (err) {
+      ok('problem report file', false, err?.stack || String(err));
+    }
+    if (diskId) await platform.deleteProject(diskId).catch(() => {});
+  }
   console.log(`SELFTEST_DONE ${failed ? 'FAIL' : 'OK'}`);
 }
 

@@ -12,6 +12,35 @@ import { keyPanel } from './key-panel.js';
 import { showHome } from './home.js';
 import { T } from '../lib/i18n.js';
 import { fadeOutCopy, reduced, GLIDE } from './motion.js';
+/** 의견 보내기와 문제 보고: 둘 다 GitHub 이슈 페이지를 열 뿐, 앱이 스스로 보내는 것은 없다. */
+export function openFeedback() {
+  const close = () => bg.remove();
+  const feedback = () => {
+    platform.openFeedback({ title: T('[의견] '), body: T('좋았던 점, 불편한 점, 있으면 좋을 기능을 자유롭게 적어 주세요.') });
+    close();
+  };
+  const report = async () => {
+    try {
+      const made = await platform.makeReport({
+        title: T('[문제] '),
+        body: T('무엇을 하다가 어떤 문제가 생겼는지 적어 주세요.\n\n폴더에 열린 {0} 파일을 여기에 끌어다 놓아 주세요. 화면이나 키 입력 내용은 들어 있지 않습니다.', '{file}'),
+      });
+      toast(T('문제 보고 파일을 만들었습니다: {0}', String(made?.file || '').split(/[\\/]/).pop()));
+    } catch (err) {
+      toast(T('문제 보고 파일을 만들지 못했습니다: {0}', err.message), true);
+    }
+    close();
+  };
+  const bg = h('div', { class: 'modal-bg', onclick: (e) => { if (e.target === bg) close(); } }, h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', style: { width: '460px' } },
+    h('h2', {}, T('의견 · 문제 보고')),
+    h('p', { class: 'small muted', style: { lineHeight: '1.6' } }, T('KeyCast Studio는 사용 기록이나 오류를 자동으로 보내지 않습니다. 아래 버튼은 GitHub 이슈 작성 페이지를 열어 줄 뿐이고, 보낼지는 직접 정합니다.')),
+    h('div', { class: 'actions', style: { justifyContent: 'stretch', flexDirection: 'column', gap: '8px' } },
+      h('button', { class: 'btn primary', onclick: feedback }, T('의견 보내기')),
+      h('button', { class: 'btn', onclick: report }, T('문제 보고 파일 만들기')),
+      h('button', { class: 'btn ghost', onclick: close }, T('닫기')))));
+  document.body.append(bg);
+}
+
 /** Settings for the live key display, with a moving sample. */
 export function openKeyStyle() {
   const look = savedLook();

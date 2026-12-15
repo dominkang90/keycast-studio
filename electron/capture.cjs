@@ -81,10 +81,29 @@ function run(args) {
 }
 
 let cap = null;
+// 녹화 도중 캡처 프로그램이 스스로 끝난 경우(모니터 분리, 그래픽 드라이버 재시작 등):
+// 그때까지 찍힌 조각을 버리지 않도록 정보를 남겨 두고, 앱에 알린다.
+let lost = null;
+let onLost = () => {};
+// 이번 녹화 동안 캡처에 있었던 일(시작·끊김·멈춤·합치기). 녹화 진단 파일에 들어간다.
+let log = [];
+function note(what, detail) { log.push({ at: new Date().toISOString(), what, ...(detail || {}) }); if (log.length > 200) log.shift(); }
+function journal() { const out = log; log = []; return out; }
+function setOnLost(fn) { onLost = typeof fn === 'function' ? fn : () => {}; }
+function markLost(c) {
+  if (cap !== c || c.stopping) return;
+  cap = null;
+  if (c.kind === 'wgc') c.out = Math.max(0, (Date.now() - c.t0) / 1000);
+  lost = { t0: c.t0, duration: c.out, error: c.err.trim() };
+  note('lost', { seconds: Math.round(c.out * 10) / 10, error: lost.error.slice(-400) });
+  try { onLost(lost.error); } catch { /* 알림 실패가 녹화를 막지 않게 */ }
+}
 
 /** Starts one segment. Resolves once pictures are really being written. */
 function start(opts) {
   if (cap) return Promise.reject(new Error('capture already running'));
+  lost = null;
+  note('start', { backend: wgcPath() ? 'wgc' : 'ffmpeg', fps: opts.fps, size: opts.display?.bounds ? `${opts.display.bounds.displayW}x${opts.display.bounds.displayH}` : null });
   return wgcPath() ? startWgc(opts) : startFfmpeg(opts);
 }
 
@@ -113,7 +132,7 @@ function startWgc({ file, fps, display }) {
     proc.on('error', (err) => fail(err.message));
     proc.on('close', (code) => {
       if (c.t0 === Infinity) fail(`Screen capture stopped. ${c.err.trim() || `exit ${code}`}`);
-      else if (cap === c && !c.stopping) cap = null;
+      else markLost(c);
     });
   });
 }
@@ -123,6 +142,8 @@ function startFfmpeg({ file, index, fps, display }) {
     '-y', '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.1',
     ...captureInput({ index, fps, display }),
     '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', String(fps * 2),
+    // 조각 단위로 쓰는 MP4: ffmpeg가 갑자기 죽어도 그때까지 쓴 부분은 읽을 수 있다.
+    '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
     file,
   ];
   const proc = spawn(ffmpegPath(), args, { windowsHide: true });
@@ -154,6 +175,7 @@ function startFfmpeg({ file, index, fps, display }) {
     proc.on('error', (err) => { clearTimeout(timer); cap = null; reject(err); });
     proc.on('close', (code) => {
       clearTimeout(timer);
+      if (c.t0 !== Infinity) { markLost(c); return; }
       if (cap === c && !c.stopping) { cap = null; reject(new Error(`Screen capture stopped. ${c.err.trim() || `exit ${code}`}`)); }
     });
   });
@@ -162,7 +184,12 @@ function startFfmpeg({ file, index, fps, display }) {
 /** Ends the running segment. Returns when its first picture was taken and how long it is. */
 async function stop() {
   const c = cap;
-  if (!c) return null;
+  if (!c) {
+    // 이미 스스로 끝난 조각: 끝난 시점까지를 그대로 돌려준다.
+    const l = lost;
+    lost = null;
+    return l ? { t0: l.t0, duration: l.duration, lost: true } : null;
+  }
   c.stopping = true;
   const stoppedAt = Date.now();
   try { c.proc.stdin.write(c.kind === 'wgc' ? 'stop\n' : 'q\n'); } catch { /* already gone */ }
@@ -172,12 +199,14 @@ async function stop() {
   cap = null;
   // wgc-capture reports no running time: the segment lasts from its first picture to Stop.
   if (c.kind === 'wgc') c.out = Math.max(0, (stoppedAt - c.t0) / 1000);
+  note('stop', { seconds: Math.round(c.out * 10) / 10, stopMs: Date.now() - stoppedAt, ...(c.err.trim() ? { error: c.err.trim().slice(-400) } : {}) });
   return { t0: c.t0, duration: c.out };
 }
 
 function abort() {
   const c = cap;
   cap = null;
+  lost = null;
   if (!c) return;
   c.stopping = true;
   try { c.proc.kill(); } catch { /* gone */ }
@@ -188,7 +217,14 @@ function abort() {
  * @param {string} dir project folder
  * @param {Array<{video:string,audio:string|null,audioStart:number|null,t0:number,duration:number}>} segments
  */
-async function finish(dir, segments) {
+async function finish(dir, allSegments) {
+  // 읽을 수 없는 조각(캡처 프로그램이 강제로 끝나 마무리되지 못한 파일)은 빼고 나머지를 살린다.
+  const segments = [];
+  for (const s of allSegments) {
+    try { await run(['-i', path.join(dir, s.video), '-t', '0.2', '-f', 'null', '-']); segments.push(s); } catch (err) { console.error('segment unreadable', s.video, err.message); }
+  }
+  note('finish', { pieces: allSegments.length, readable: segments.length });
+  if (!segments.length) throw new Error('No readable screen recording');
   const parts = [];
   const temp = [];
   for (let i = 0; i < segments.length; i++) {
@@ -254,7 +290,14 @@ async function finish(dir, segments) {
   }, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart']);
 
   await Promise.all(temp.map((n) => fsp.rm(path.join(dir, n), { force: true })));
-  return { file: 'screen.mp4', audio, voice, webcam, duration: segments.reduce((sum, s) => sum + s.duration, 0) };
+  return { file: 'screen.mp4', audio, voice, webcam, duration: segments.reduce((sum, s) => sum + s.duration, 0), kept: segments.map((s) => allSegments.indexOf(s)) };
 }
 
-module.exports = { ffmpegPath, wgcPath, backend, canHidePointer, captureInput, start, stop, abort, finish };
+/** 점검 전용: 돌고 있는 캡처 프로그램을 강제로 끝낸다(모니터 분리·드라이버 재시작 흉내). */
+function killForTest() {
+  if (!cap) return false;
+  try { cap.proc.kill(); } catch { /* gone */ }
+  return true;
+}
+
+module.exports = { ffmpegPath, wgcPath, backend, canHidePointer, captureInput, start, stop, abort, finish, setOnLost, killForTest, journal };

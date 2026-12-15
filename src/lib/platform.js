@@ -174,6 +174,15 @@ export const platform = {
   },
 
   captureStart(opts) { return api.captureStart(opts); },
+  saveDiagnostics(id, info) { return isDesktop && api.saveDiagnostics ? api.saveDiagnostics(id, info) : null; },
+  makeReport(texts) { return isDesktop ? api.makeReport(texts) : null; },
+  openFeedback(texts) {
+    if (isDesktop) return api.openFeedback(texts);
+    window.open(`https://github.com/dominkang90/keycast-studio/issues/new?title=${encodeURIComponent(texts?.title || '')}&body=${encodeURIComponent(texts?.body || '')}`, '_blank', 'noopener');
+    return null;
+  },
+  /** 녹화 폴더 디스크의 남은 바이트. 브라우저나 알 수 없을 때 null. */
+  async diskFree() { return isDesktop && api.diskFree ? api.diskFree() : null; },
   captureStop() { return api.captureStop(); },
   captureAbort() { return isDesktop ? api.captureAbort() : null; },
   captureFinish(opts) { return api.captureFinish(opts); },
@@ -204,8 +213,9 @@ export const platform = {
     return [...memoryProjects.values()].map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, durationMs: p.durationMs, source: p.source?.name, keyCount: p.events.filter((e) => e.type === 'kd' && !e.repeat).length, subtitles: p.subtitles.length })).reverse();
   },
 
-  async deleteProject(id) {
-    if (isDesktop) return api.deleteProject(id);
+  /** opts.toTrash: 휴지통으로 옮긴다(사람이 지울 때). 없으면 바로 지운다(앱이 치울 때). */
+  async deleteProject(id, opts) {
+    if (isDesktop) return api.deleteProject(id, opts);
     memoryProjects.delete(id);
     return true;
   },

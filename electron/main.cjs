@@ -722,6 +722,12 @@ function registerIpc() {
     const display = { id: d.id, bounds: { displayX: px(d.bounds.x), displayY: px(d.bounds.y), displayW: px(d.bounds.width), displayH: px(d.bounds.height) } };
     return capture.start({ file: path.join(projectDir(opts.projectId), safeName(opts.name)), index, display, fps: opts.fps || 60 });
   });
+  // 녹화 도중 캡처가 끊기면: 녹화 막대를 다시 보이고, 편집 창(녹화 담당)에 알려 일시정지로 돌린다.
+  capture.setOnLost(() => {
+    if (!recordingActive) return;
+    showToolbar();
+    studio?.webContents.send('recorder:command', 'capture-lost');
+  });
   ipcMain.handle('capture:stop', () => capture.stop());
   ipcMain.handle('capture:abort', () => capture.abort());
   ipcMain.handle('capture:finish', (_e, opts) => capture.finish(projectDir(opts.projectId), opts.segments.map((s) => ({ ...s, video: safeName(s.video), audio: s.audio ? safeName(s.audio) : null, voice: s.voice ? safeName(s.voice) : null, cam: s.cam ? safeName(s.cam) : null }))));
@@ -749,6 +755,87 @@ function registerIpc() {
       });
   });
 
+  // 녹화 폴더가 있는 디스크의 남은 공간(바이트). 알 수 없으면 null.
+  async function freeBytes() {
+    try {
+      await fsp.mkdir(MEDIA_ROOT, { recursive: true });
+      const s = await fsp.statfs(MEDIA_ROOT);
+      return Number(s.bavail) * Number(s.bsize);
+    } catch { return null; }
+  }
+  ipcMain.handle('disk:free', () => freeBytes());
+
+  // 녹화마다 남기는 진단 파일: 문제가 생겼을 때 무엇이 일어났는지 볼 수 있다. 화면·키 내용은 없다.
+  ipcMain.handle('diag:save', async (_e, id, info) => {
+    const diag = {
+      app: app.getVersion(), platform: process.platform, arch: process.arch, os: require('os').release(),
+      electron: process.versions.electron, captureBackend: capture.backend(), freeBytes: await freeBytes(),
+      ...(info && typeof info === 'object' ? info : {}), capture: capture.journal(),
+    };
+    await fsp.writeFile(path.join(projectDir(id), 'diagnostics.json'), JSON.stringify(diag, null, 2)).catch((err) => console.error('diag', err));
+    return true;
+  });
+
+  // "문제 보고": 앱·컴퓨터 정보와 최근 녹화의 진단을 글 파일 하나로 모아 폴더에서 보여 주고,
+  // GitHub 이슈 작성 페이지를 연다. 아무것도 자동으로 보내지 않는다(사람이 파일을 붙여 보낸다).
+  // 이슈 페이지 주소: 제목과 본문(사람이 쓰는 언어로, 편집 창이 넘겨준다)을 미리 채운다.
+  const issueUrl = (title, body) => `${ISSUES_PAGE}?title=${encodeURIComponent(String(title || '').slice(0, 80))}&body=${encodeURIComponent(`${String(body || '').slice(0, 1500)}\n\n${app.getVersion()} / ${process.platform} ${process.arch}`)}`;
+  ipcMain.handle('report:make', async (_e, texts) => {
+    const lines = [
+      'KeyCast Studio problem report',
+      `made: ${new Date().toISOString()}`,
+      `app: ${app.getVersion()}  ${PORTABLE ? 'portable' : 'installed'}`,
+      `system: ${process.platform} ${require('os').release()} ${process.arch}`,
+      `electron: ${process.versions.electron}  chrome: ${process.versions.chrome}`,
+      `capture: ${capture.backend() || 'none'}  ffmpeg: ${capture.ffmpegPath() ? 'yes' : 'no'}  input hook: ${uIOhook ? 'yes' : 'no'}`,
+      `free disk: ${Math.round(((await freeBytes()) || 0) / 1048576)} MB`,
+      `gpu: ${JSON.stringify(app.getGPUFeatureStatus())}`,
+      '',
+    ];
+    // 최근 녹화 5개의 진단(이름·화면·키 내용 없이 기술 정보만).
+    let dirs = [];
+    try { dirs = (await fsp.readdir(MEDIA_ROOT, { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => d.name); } catch { /* none */ }
+    const found = [];
+    for (const name of dirs) {
+      const file = path.join(MEDIA_ROOT, name, 'diagnostics.json');
+      const st = await fsp.stat(file).catch(() => null);
+      if (st) found.push({ file, time: st.mtimeMs });
+    }
+    found.sort((a, b) => b.time - a.time);
+    for (const [i, f] of found.slice(0, 5).entries()) {
+      lines.push(`--- recording ${i + 1} ---`, await fsp.readFile(f.file, 'utf8').catch(() => '(unreadable)'), '');
+    }
+    if (!found.length) lines.push('(no recording diagnostics yet)');
+    const dir = exportsDir();
+    await fsp.mkdir(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const out = path.join(process.env.KEYCAST_SAVE_DIR || dir, `KeyCast-report-${stamp}.txt`);
+    await fsp.writeFile(out, lines.join('\r\n'), 'utf8');
+    if (!SELFTEST) {
+      shell.showItemInFolder(out);
+      await shell.openExternal(issueUrl(texts?.title, String(texts?.body || '').replace('{file}', path.basename(out))));
+    }
+    return { file: out, recordings: Math.min(5, found.length) };
+  });
+  ipcMain.handle('feedback:open', (_e, texts) => shell.openExternal(issueUrl(texts?.title, texts?.body)));
+  // 녹화 중 5초마다 남은 공간을 본다. 마무리(조각 합치기)에도 공간이 들어서 넉넉히 남기고 멈춘다.
+  let diskWatch = null;
+  let diskStop = 800 * 1024 * 1024;
+  if (SELFTEST) ipcMain.handle('selftest:diskStop', (_e, bytes) => { diskStop = bytes; });
+  function watchDisk(on) {
+    clearInterval(diskWatch);
+    diskWatch = null;
+    if (!on) return;
+    let told = false;
+    diskWatch = setInterval(async () => {
+      const free = await freeBytes();
+      if (told || !recordingActive || free === null || free > diskStop) return;
+      told = true;
+      showToolbar();
+      studio?.webContents.send('recorder:command', 'disk-low');
+    }, 5000);
+  }
+
   ipcMain.handle('capture:prepare', (_e, opts) => {
     pendingCapture = { sourceId: opts.sourceId, systemAudio: !!opts.systemAudio };
     return true;
@@ -756,6 +843,7 @@ function registerIpc() {
 
   ipcMain.handle('recording:begin', (_e, opts) => {
     recordingActive = true;
+    watchDisk(true);
     const display = displayFor(opts.displayId);
     const isScreen = opts.kind === 'screen';
     stopKeysOnly();
@@ -775,6 +863,7 @@ function registerIpc() {
 
   ipcMain.handle('recording:end', () => {
     recordingActive = false;
+    watchDisk(false);
     // The recording failed to save: nothing more will come, so quit soon anyway.
     if (quitAfterRecording) setTimeout(() => app.quit(), 8000);
     const events = stopInput();
@@ -976,14 +1065,25 @@ function registerIpc() {
   // Saves of one project run one after another: two at once shared the temporary file, and one
   // of them could fail or leave a broken project.json.
   const saving = new Map();
+  const backedUp = new Map(); // 폴더 → 마지막으로 백업을 쓴 시각
+  /** 임시 파일에 다 쓰고 디스크에 확실히 내린 뒤 바꿔 끼운다: 도중에 꺼져도 둘 중 하나는 온전하다. */
+  async function writeAtomic(file, text) {
+    const tmp = `${file}.tmp`;
+    const fh = await fsp.open(tmp, 'w');
+    try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+  }
   ipcMain.handle('project:save', (_e, project) => {
     const dir = projectDir(project.id);
     const text = JSON.stringify(project);
     const run = (saving.get(dir) || Promise.resolve()).catch(() => {}).then(async () => {
       await fsp.mkdir(dir, { recursive: true });
-      const tmp = path.join(dir, 'project.json.tmp');
-      await fsp.writeFile(tmp, text);
-      await fsp.rename(tmp, path.join(dir, 'project.json'));
+      await writeAtomic(path.join(dir, 'project.json'), text);
+      // 복구용 백업: 30초에 한 번, 방금 온전히 저장한 내용으로. project.json이 깨지면 이걸로 연다.
+      if (Date.now() - (backedUp.get(dir) || 0) > 30000) {
+        backedUp.set(dir, Date.now());
+        await writeAtomic(path.join(dir, 'project.backup.json'), text).catch((err) => console.error('backup', err));
+      }
       quitWhenSaved();
       return true;
     });
@@ -992,11 +1092,21 @@ function registerIpc() {
     return run;
   });
 
+  /** project.json을 읽는다. 없거나 깨졌으면 백업에서 읽고 restored를 표시한다. */
+  async function readProject(dir) {
+    try {
+      return { project: JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')), restored: false };
+    } catch (err) {
+      try {
+        return { project: JSON.parse(await fsp.readFile(path.join(dir, 'project.backup.json'), 'utf8')), restored: true };
+      } catch { throw err; }
+    }
+  }
   ipcMain.handle('project:load', async (_e, id) => {
-    const text = await fsp.readFile(path.join(projectDir(id), 'project.json'), 'utf8');
+    const { project, restored } = await readProject(projectDir(id));
     // The folder is the project: a copied folder keeps the old id inside, and saving or deleting
     // with that id would touch the original.
-    return { ...JSON.parse(text), id };
+    return { ...project, id, ...(restored ? { restoredFromBackup: true } : {}) };
   });
 
   ipcMain.handle('project:list', async () => {
@@ -1006,17 +1116,33 @@ function registerIpc() {
     for (const ent of entries) {
       if (!ent.isDirectory()) continue;
       try {
-        const p = JSON.parse(await fsp.readFile(path.join(MEDIA_ROOT, ent.name, 'project.json'), 'utf8'));
-        list.push({ id: ent.name, name: p.name, createdAt: p.createdAt, durationMs: p.durationMs, source: p.source?.name, keyCount: (p.events || []).filter((e) => e.type === 'kd' && !e.repeat).length, subtitles: (p.subtitles || []).length });
+        const dir = path.join(MEDIA_ROOT, ent.name);
+        const { project: p } = await readProject(dir);
+        // 지울 때 확인 창에 보여 줄 크기(폴더 바로 아래 파일들의 합).
+        let bytes = 0;
+        for (const f of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          if (f.isFile()) bytes += (await fsp.stat(path.join(dir, f.name)).catch(() => ({ size: 0 }))).size;
+        }
+        list.push({ id: ent.name, bytes, name: p.name, createdAt: p.createdAt, durationMs: p.durationMs, source: p.source?.name, keyCount: (p.events || []).filter((e) => e.type === 'kd' && !e.repeat).length, subtitles: (p.subtitles || []).length });
       } catch { /* not a project */ }
     }
     list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return list;
   });
 
-  ipcMain.handle('project:delete', async (_e, id) => {
-    // A video that was just open may stay locked for a moment on Windows: keep trying briefly.
-    await fsp.rm(projectDir(id), { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  ipcMain.handle('project:delete', async (_e, id, opts) => {
+    const dir = projectDir(id);
+    // 사람이 지운 녹화는 휴지통으로: 실수로 지워도 되살릴 수 있다. 방금 연 영상이 Windows에서
+    // 잠깐 잠겨 있을 수 있어 몇 번 다시 시도한다.
+    if (opts?.toTrash) {
+      let last;
+      for (let i = 0; i < 8; i++) {
+        try { await shell.trashItem(dir); return true; } catch (err) { last = err; await new Promise((r) => setTimeout(r, 200)); }
+      }
+      throw last;
+    }
+    // 앱이 스스로 치우는 빈 프로젝트·점검용 프로젝트는 바로 지운다.
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
     return true;
   });
 
@@ -1179,6 +1305,7 @@ function updater() {
 // ---------------------------------------------------------------- new version notice
 const RELEASES_API = 'https://api.github.com/repos/dominkang90/keycast-studio/releases/latest';
 const RELEASES_PAGE = 'https://github.com/dominkang90/keycast-studio/releases/latest';
+const ISSUES_PAGE = 'https://github.com/dominkang90/keycast-studio/issues/new';
 /** True when version a (like 2.6.1) is later than b. */
 function newerThan(a, b) {
   const pa = String(a).split(/[.-]/).map((x) => parseInt(x, 10));
@@ -1212,6 +1339,8 @@ function setupSelfTest(win) {
     return true;
   });
   ipcMain.handle('selftest:path', (_e, name) => grant(path.join(SELFTEST, safeName(name))));
+  // 캡처 프로그램이 녹화 도중 죽는 경우를 흉내 낸다(점검 전용).
+  ipcMain.handle('selftest:killCapture', () => capture.killForTest());
   win.webContents.on('console-message', (e, level, message) => {
     // Electron 35 and newer pass one event object; older ones passed the level and the text.
     if (typeof message !== 'string') { message = String(e.message); level = e.level; }
@@ -1222,7 +1351,7 @@ function setupSelfTest(win) {
   win.webContents.once('did-finish-load', () => {
     setTimeout(() => win.webContents.executeJavaScript('window.__keycastSelfTest && window.__keycastSelfTest()').catch((err) => log.push(`exec failed ${err}`)), 2500);
   });
-  setTimeout(() => { log.push('timeout'); finish(3); }, 6 * 60 * 1000);
+  setTimeout(() => { log.push('timeout'); finish(3); }, (Number(process.env.KEYCAST_SELFTEST_MINUTES) || 6) * 60 * 1000);
 }
 
 // ---------------------------------------------------------------- lifecycle

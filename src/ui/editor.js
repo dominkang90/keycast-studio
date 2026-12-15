@@ -87,6 +87,11 @@ export async function openEditor(id, preloaded) {
   }
   if (my !== openSeq) return;
   stopEditor();
+  // 프로젝트 파일이 깨져 백업에서 열었다: 알리고, 다음 저장 때 정상 파일로 다시 쓴다.
+  if (project.restoredFromBackup) {
+    delete project.restoredFromBackup;
+    toast(T('프로젝트 파일이 손상되어 마지막 백업에서 열었습니다. 최근 몇 초의 편집이 빠졌을 수 있습니다.'), true);
+  }
   const screenUrl = platform.mediaUrl(project.id, project.files.screen);
   const webcamUrl = platform.mediaUrl(project.id, project.files.webcam);
   const screen = h('video', { preload: 'auto', playsInline: true, src: screenUrl });

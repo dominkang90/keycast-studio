@@ -3,7 +3,7 @@
 import { platform, isDesktop } from '../lib/platform.js';
 import { Recorder } from '../lib/recorder.js';
 import { fmt } from '../lib/timeline.js';
-import { h, toast, mount, topbar } from './dom.js';
+import { h, toast, mount, topbar, askConfirm, formatBytes } from './dom.js';
 import { state, shortcuts, savedLook, liveOverlaySettings } from './state.js';
 import { showHome } from './home.js';
 import { openEditor } from './editor.js';
@@ -36,8 +36,17 @@ export async function startRecording() {
   try { await beginRecording(source); } finally { starting = false; }
 }
 
+const GB = 1024 * 1024 * 1024;
 async function beginRecording(source) {
   const o = state.options;
+  // 디스크가 거의 찼으면 시작하지 않고, 넉넉하지 않으면 한 번 묻는다(4K 화면은 1분에 수백 MB).
+  const free = await platform.diskFree().catch(() => null);
+  if (free !== null && free < 1 * GB) {
+    toast(T('녹화 폴더가 있는 디스크에 남은 공간이 {0}뿐이라 녹화를 시작하지 않았습니다. 공간을 비우고 다시 시도하세요.', formatBytes(free)), true);
+    return;
+  }
+  if (free !== null && free < 5 * GB
+    && !(await askConfirm(T('디스크에 남은 공간이 {0}입니다. 긴 녹화는 공간이 모자라 도중에 멈출 수 있습니다. 녹화할까요?', formatBytes(free)), T('녹화'), false))) return;
   if (o.countdown && isDesktop) await countdown();
   const rec = new Recorder({
     source,
@@ -52,6 +61,7 @@ async function beginRecording(source) {
     settings: applyPresetLook(savedLook(), o),
     onStatus: (s) => updateRecBar(s),
     onEnded: (project) => finishRecording(project),
+    onProblem: (msg) => toast(msg, true),
   });
   state.recorder = rec;
   try {
@@ -94,7 +104,8 @@ export async function stopRecording() {
     finishRecording(project);
   } catch (err) {
     console.error(err);
-    toast(T('녹화를 저장하지 못했습니다: {0}', err.message), true);
+    // 찍힌 파일은 지우지 않으므로 녹화 폴더에 남아 있다.
+    toast(T('녹화를 저장하지 못했습니다: {0}. 찍힌 파일은 녹화 폴더에 남아 있습니다.', err.message), true);
     state.recorder = null;
     // The recording bar, the live keys and the key listener must not stay behind.
     try { await platform.captureAbort(); await platform.endRecording(); } catch { /* nothing left to close */ }
@@ -116,5 +127,8 @@ platform.onCommand((cmd) => {
   if (!state.recorder) return;
   if (cmd === 'stop') stopRecording();
   if (cmd === 'toggle-pause') state.recorder.togglePause();
+  if (cmd === 'capture-lost') state.recorder.captureLost().catch((err) => console.error(err));
+  // 디스크가 거의 찼다: 공간이 남아 있을 때 멈추고 저장해야 지금까지 녹화가 살아남는다.
+  if (cmd === 'disk-low') stopRecording().then(() => toast(T('디스크 공간이 거의 없어 녹화를 멈추고 저장했습니다.'), true));
 });
 

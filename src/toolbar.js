@@ -66,7 +66,9 @@ api?.onToolbarShown?.(() => requestAnimationFrame(() => bar.classList.remove('aw
 api?.onStatus((s) => {
   time.textContent = fmt(s.elapsedMs);
   bar.classList.toggle('paused', s.paused);
-  if (!stop.disabled) label.textContent = s.paused ? T('일시정지됨') : T('녹화 중');
+  // 화면 캡처가 끊겨 스스로 멈춘 경우: 지금까지 녹화는 남아 있다고 알려 준다.
+  if (!stop.disabled) label.textContent = s.lost ? T('화면 캡처 끊김 · 녹화는 보존됨') : s.paused ? T('일시정지됨') : T('녹화 중');
+  label.title = s.lost ? T('화면 캡처가 끊겼습니다. 지금까지 녹화한 부분은 보존됩니다. 다시 시작하거나 멈춰서 저장하세요.') : '';
   pause.classList.toggle('is-paused', s.paused);
   pause.setAttribute('aria-label', s.paused ? T('다시 시작') : T('일시정지'));
   const key = s.shortcuts?.pause || 'Alt+Shift+P';

@@ -80,6 +80,7 @@ export function topbar(...right) {
     h('div', { class: 'brand' }, h('div', { class: 'brand-mark' }), h('span', {}, 'KeyCast', h('i', {}, ' Studio'))),
     h('div', { class: 'grow' }),
     ...right,
+    h('button', { class: 'btn small ghost', title: T('의견 보내기 · 문제 보고'), onclick: () => import('./dialogs.js').then((m) => m.openFeedback()) }, T('💬 의견')),
     h('button', { class: 'btn small ghost', title: T('사용설명서 열기'), onclick: openManual }, T('❓ 사용법')));
 }
 
@@ -157,6 +158,7 @@ export function positionField(label, value, positions, onChange) {
 
 export function formatBytes(n) {
   if (!n) return '0 MB';
+  if (n >= 1073741824) return `${(n / 1073741824).toFixed(1)} GB`;
   return `${(n / 1048576).toFixed(n > 104857600 ? 0 : 1)} MB`;
 }
 

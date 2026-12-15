@@ -60,6 +60,8 @@ export class Recorder {
     this.stopping = null;
     this.onStatus = opts.onStatus || (() => {});
     this.onEnded = opts.onEnded || (() => {});
+    this.onProblem = opts.onProblem || (() => {});
+    this.lost = false; // 화면 캡처가 끊겨 스스로 일시정지된 상태
   }
 
   async start() {
@@ -197,7 +199,7 @@ export class Recorder {
   }
 
   emitStatus() {
-    const status = { elapsedMs: this.elapsedMs(), paused: this.paused, shortcuts: this.opts.shortcuts, typing: !!this.opts.recordTyping };
+    const status = { elapsedMs: this.elapsedMs(), paused: this.paused, lost: this.lost, shortcuts: this.opts.shortcuts, typing: !!this.opts.recordTyping };
     this.onStatus(status);
     platform.sendStatus(status);
   }
@@ -228,9 +230,30 @@ export class Recorder {
     this.seg = null;
     await Promise.all(seg.recs.map((r) => r.rec.stop()));
     const done = await platform.captureStop();
-    if (!done || !(done.duration > 0)) throw new Error(T('화면 캡처가 비어 있습니다.'));
+    // 그림이 없는 조각은 건너뛴다. 앞서 찍은 조각까지 버리지 않도록 여기서 오류를 내지 않는다.
+    if (!done || !(done.duration > 0)) return;
     const { recs: _recs, ...files } = seg;
     this.segs.push({ ...files, t0: done.t0, duration: done.duration });
+  }
+
+  /** 녹화 도중 화면 캡처가 끊겼다: 그때까지를 한 조각으로 닫고 일시정지 상태로 기다린다. */
+  async captureLost() {
+    if (!this.ff || this.stopping) return;
+    while (this.busy) await sleep(50);
+    if (this.paused || this.stopping) return;
+    this.busy = true;
+    try {
+      this.parts.forEach((p) => p.pause());
+      this.pauses.push({ from: Date.now(), to: null });
+      this.paused = true;
+      this.lost = true;
+      this.lostCount = (this.lostCount || 0) + 1;
+      await this.endSegment();
+    } finally {
+      this.busy = false;
+    }
+    this.emitStatus();
+    this.onProblem(T('화면 캡처가 끊겼습니다. 지금까지 녹화한 부분은 보존됩니다. 다시 시작하거나 멈춰서 저장하세요.'));
   }
 
   async togglePauseSegments() {
@@ -238,7 +261,14 @@ export class Recorder {
     this.busy = true;
     try {
       if (this.paused) {
-        await this.startSegment();
+        try {
+          await this.startSegment();
+        } catch (err) {
+          // 화면을 다시 잡지 못하면 일시정지로 남는다. 멈추면 그때까지의 녹화가 저장된다.
+          this.onProblem(T('화면을 다시 잡지 못했습니다. 멈추면 지금까지 녹화한 부분이 저장됩니다. ({0})', err.message || err));
+          return;
+        }
+        this.lost = false;
         this.parts.forEach((p) => p.resume());
         this.pauses[this.pauses.length - 1].to = Date.now();
         this.paused = false;
@@ -299,11 +329,14 @@ export class Recorder {
       if (this.ff) {
         while (this.busy) await sleep(50);
         await this.endSegment();
+        if (!this.segs.length) throw new Error(T('화면 캡처가 비어 있습니다.'));
       }
       await Promise.all(this.parts.map((p) => p.stop(durationMs)));
       let offsets = null;
       if (this.ff) {
         const fin = await platform.captureFinish({ projectId: this.projectId, segments: this.segs });
+        // 읽을 수 없어 빠진 조각이 있으면, 키·클릭 시간도 남은 조각에 맞춘다.
+        if (Array.isArray(fin.kept) && fin.kept.length !== this.segs.length) this.segs = fin.kept.map((i) => this.segs[i]);
         durationMs = Math.round(fin.duration * 1000);
         this.files.voice = fin.voice;
         this.files.webcam = fin.webcam;
@@ -373,6 +406,13 @@ export class Recorder {
         trim: { start: 0, end: duration },
       };
       await platform.saveProject(project);
+      // 진단 파일: 어떤 방식으로 얼마나 찍혔는지만(화면·키 내용은 넣지 않는다).
+      await platform.saveDiagnostics(this.projectId, {
+        mode: this.ff ? 'pointerless' : 'mediarecorder', source: this.opts.source.kind, size: `${this.size.width}x${this.size.height}`,
+        durationMs, pauses: this.pauses.length, captureLost: this.lostCount || 0,
+        pieces: this.ff ? this.segs.map((s) => Math.round(s.duration * 10) / 10) : null,
+        events: events.length, inputHooked: this.hooked, mic: !!this.opts.micId, systemAudio: !!this.opts.systemAudio, webcam: !!this.files.webcam,
+      })?.catch?.(() => {});
       return project;
     })();
     return this.stopping;

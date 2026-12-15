@@ -4,7 +4,7 @@ import { platform, isDesktop } from '../lib/platform.js';
 import { fmt } from '../lib/timeline.js';
 import { setLabel } from '../lib/icons.js';
 import { autoZoomRegions } from '../lib/zoom.js';
-import { h, toast, mount, topbar, selectField, langMenu, askConfirm } from './dom.js';
+import { h, toast, mount, topbar, selectField, langMenu, askConfirm, formatBytes } from './dom.js';
 import { state, store, shortcuts, savedLook, saveOptions, liveOverlaySettings, loadExtensions } from './state.js';
 import { openKeyStyle, openShortcuts, openExtensions } from './dialogs.js';
 import { startRecording } from './recording.js';
@@ -158,6 +158,11 @@ export function renderHome(projects) {
   const presetNote = h('span', { class: 'small muted' });
 
   const warnings = [
+    // 처음 한 번: 키를 읽는 앱이라는 것과 무엇이 어디에 남는지 먼저 알린다.
+    isDesktop && state.info?.inputHook && !store.get('privacySeen', false) ? h('div', { class: 'hint privacy-note' },
+      h('b', {}, T('키 기록 안내')), ' ',
+      T('녹화하는 동안 누른 키와 클릭을 읽어 영상에 표시합니다. 기본 설정에서는 혼자 친 글자(비밀번호 등)는 저장하지 않고 단축키만 남깁니다. 기록은 이 컴퓨터의 녹화 폴더에만 저장되고 밖으로 보내지 않습니다.'),
+      h('div', { style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => { store.set('privacySeen', true); showHome(); } }, T('알겠습니다')))) : null,
     !state.info?.inputHook && isDesktop ? h('div', { class: 'hint warn' }, T('키보드 기록 모듈을 불러오지 못했습니다. 키 표시 없이 녹화됩니다.')) : null,
     !isDesktop ? h('div', { class: 'hint warn' }, T('브라우저에서는 이 탭에 초점이 있을 때 누른 키만 기록됩니다. 모든 프로그램의 키를 표시하려면 데스크톱 앱을 실행하세요.')) : null,
     // macOS asks for Accessibility (keys) and Screen Recording before they work.
@@ -206,11 +211,22 @@ export function renderHome(projects) {
           h('button', { class: 'btn small', onclick: () => openEditor(p.id) }, T('편집하기')),
           h('div', { class: 'grow' }),
           h('button', { class: 'btn small ghost danger', title: T('삭제'), onclick: async () => {
-            if (!(await askConfirm(T('\'{0}\' 녹화를 지울까요? 되돌릴 수 없습니다.', p.name), T('삭제')))) return;
+            const size = p.bytes ? ` (${formatBytes(p.bytes)})` : '';
+            if (!isDesktop) {
+              if (!(await askConfirm(T('\'{0}\' 녹화를 지울까요? 되돌릴 수 없습니다.', p.name), T('삭제')))) return;
+              await platform.deleteProject(p.id).catch(() => {});
+              showHome();
+              return;
+            }
+            if (!(await askConfirm(T('\'{0}\'{1} 녹화를 휴지통으로 옮길까요? 휴지통에서 되살릴 수 있습니다.', p.name, size), T('휴지통으로')))) return;
             try {
-              await platform.deleteProject(p.id);
+              await platform.deleteProject(p.id, { toTrash: true });
+              toast(T('휴지통으로 옮겼습니다.'));
             } catch (err) {
-              toast(T('녹화를 지우지 못했습니다: {0}', err.message), true);
+              // 휴지통이 없는 드라이브(USB 등): 영구 삭제를 따로 묻는다.
+              if (await askConfirm(T('휴지통으로 옮기지 못했습니다({0}). 영구 삭제할까요? 되돌릴 수 없습니다.', err.message), T('영구 삭제'))) {
+                await platform.deleteProject(p.id).catch((e) => toast(T('녹화를 지우지 못했습니다: {0}', e.message), true));
+              }
             }
             showHome();
           } }, T('삭제'))))))
