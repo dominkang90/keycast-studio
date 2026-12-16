@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/dominkang90/keycast-studio/releases/latest">下载</a> ·
+  <a href="https://dominkang90.github.io/keycast-studio/">介绍页面(韩语)</a> ·
   <a href="CHANGELOG.md">更新记录</a> ·
   <a href="CONTRIBUTING.md">参与贡献</a> ·
   <a href="SECURITY.md">安全与隐私</a>

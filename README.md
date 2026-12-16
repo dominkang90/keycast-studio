@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/dominkang90/keycast-studio/releases/latest">Download</a> ·
+  <a href="https://dominkang90.github.io/keycast-studio/">Website (Korean)</a> ·
   <a href="CHANGELOG.md">Changes</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="SECURITY.md">Security and privacy</a>

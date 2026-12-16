@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/dominkang90/keycast-studio/releases/latest">내려받기</a> ·
+  <a href="https://dominkang90.github.io/keycast-studio/">소개 페이지</a> ·
   <a href="CHANGELOG.md">변경 내역</a> ·
   <a href="CONTRIBUTING.ko.md">기여하기</a> ·
   <a href="SECURITY.md">보안과 개인 정보</a> ·
