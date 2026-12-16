@@ -508,5 +508,54 @@ async function bench() {
   console.log('SELFTEST_DONE OK');
 }
 
+/**
+ * KEYCAST_DEMO: makes the demo video for the README and the web page from an imported screen video
+ * (KEYCAST_PICK_VIDEO) and a script of the input events that go with it. The app draws everything else.
+ */
+async function demo(script) {
+  const api = window.keycast;
+  try {
+    await waitFor(() => state.sources.length, 15000);
+    await sleep(800);
+    await shot0('demo-home');
+    await importVideo();
+    await waitFor(() => state.editor?.project.source.kind, 90000);
+    const ed = state.editor;
+    await waitFor(() => ed.screen.readyState >= 2, 15000);
+    const p = ed.project;
+    p.events = script.events;
+    p.inputHooked = true;
+    p.cursorHidden = true;
+    p.subtitles = script.subtitles || [];
+    Object.assign(p.settings.cursor, { show: true });
+    Object.assign(p.settings.frame, script.frame || {});
+    p.zooms = autoZoomRegions(p.events, p.durationMs / 1000, p.settings.zoom.scale);
+    ed.derived = derive(p);
+    await platform.saveProject(p);
+    ed.screen.currentTime = script.editorAt || 1;
+    await new Promise((r) => { ed.screen.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); });
+    ed.redraw = true;
+    ed.redrawPanel?.();
+    await sleep(1500);
+    await shot0('demo-editor');
+    const format = exportFormats()[0];
+    const writer = await platform.writerForPath(await api.selftestPath(`demo-result.${format.ext}`));
+    await exportVideo({
+      project: p, derived: ed.derived, screenUrl: ed.screenUrl, webcamUrl: null, format, url: (n) => platform.mediaUrl(p.id, n),
+      longSide: 1920, fps: 30, burnSubtitles: true, writer, signal: new AbortController().signal,
+    });
+    console.log(`demo ${writer.bytes} bytes, ${p.zooms.length} zooms, ${ed.derived.groups.length} key groups`);
+  } catch (err) {
+    console.log(`demo error ${err?.stack || err}`);
+  }
+  console.log('SELFTEST_DONE OK');
+  async function shot0(name) {
+    for (const a of document.getAnimations()) { try { a.finish(); } catch { /* endless */ } }
+    await sleep(200);
+    return api.selftestShot(name);
+  }
+}
+
 if (location.hash === '#selftest') window.__keycastSelfTest = selfTest;
+if (location.hash === '#demo') window.__keycastSelfTest = demo;
 if (location.hash === '#bench') window.__keycastSelfTest = bench;

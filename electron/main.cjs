@@ -201,7 +201,7 @@ function createStudio() {
   });
   studio.once('ready-to-show', () => studio.show());
   if (process.env.KEYCAST_SMOKE) smokeTest(studio, process.env.KEYCAST_SMOKE);
-  studio.loadURL(`${UI_ORIGIN}/index.html${SELFTEST ? (process.env.KEYCAST_BENCH ? '#bench' : '#selftest') : ''}`);
+  studio.loadURL(`${UI_ORIGIN}/index.html${SELFTEST ? (process.env.KEYCAST_DEMO ? '#demo' : process.env.KEYCAST_BENCH ? '#bench' : '#selftest') : ''}`);
   if (SELFTEST) setupSelfTest(studio);
   // macOS: the app lives in the menu bar, so closing the window only puts it away (Quit ends it).
   studio.on('close', (e) => {
@@ -1349,7 +1349,10 @@ function setupSelfTest(win) {
   });
   win.webContents.on('render-process-gone', (_e, d) => { log.push(`renderer gone: ${d.reason}`); finish(2); });
   win.webContents.once('did-finish-load', () => {
-    setTimeout(() => win.webContents.executeJavaScript('window.__keycastSelfTest && window.__keycastSelfTest()').catch((err) => log.push(`exec failed ${err}`)), 2500);
+    // KEYCAST_DEMO=<file.json>: the demo video's script (input events, subtitles) is handed to the page.
+    let arg = '';
+    try { if (process.env.KEYCAST_DEMO) arg = fs.readFileSync(process.env.KEYCAST_DEMO, 'utf8'); } catch (err) { log.push(`demo script: ${err.message}`); }
+    setTimeout(() => win.webContents.executeJavaScript(`window.__keycastSelfTest && window.__keycastSelfTest(${arg || ''})`).catch((err) => log.push(`exec failed ${err}`)), 2500);
   });
   setTimeout(() => { log.push('timeout'); finish(3); }, (Number(process.env.KEYCAST_SELFTEST_MINUTES) || 6) * 60 * 1000);
 }

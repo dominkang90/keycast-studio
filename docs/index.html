@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KeyCast Studio — 단축키가 보이는 튜토리얼 영상을 몇 분 만에</title>
   <meta name="description" content="누른 단축키를 영상에 보여 주고, 클릭한 곳을 자동으로 확대하고, 목소리를 이 컴퓨터 안에서 자막으로 바꾸는 무료 화면 녹화·편집 프로그램.">
-  <!-- 초안: GitHub Pages(저장소 docs 폴더)에 올리는 것을 전제로 ../demo.gif, ../readme/*.svg 를 씁니다. -->
   <style>
     :root { --ink: #16161a; --muted: #5d5d66; --line: #e6e6ea; --bg: #fafafb; --accent: #ff453a; --accent-ink: #fff; --card: #fff; }
     @media (prefers-color-scheme: dark) { :root { --ink: #ededf0; --muted: #a1a1aa; --line: #2c2c31; --bg: #121214; --card: #1b1b1f; } }
@@ -28,7 +27,7 @@
     .btn:focus-visible { outline: 2px solid #5b9dff; outline-offset: 3px; }
     .small { font-size: 13px; color: var(--muted); }
     .demo { margin: 36px auto 0; max-width: 920px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #000; }
-    .demo img { display: block; width: 100%; height: auto; }
+    .demo video { display: block; width: 100%; height: auto; }
     section { padding: 56px 0; border-top: 1px solid var(--line); }
     section h2 { font-size: 26px; letter-spacing: -0.01em; margin: 0 0 8px; word-break: keep-all; }
     section > .wrap > p.lead { color: var(--muted); margin: 0 0 28px; max-width: 680px; word-break: keep-all; }
@@ -72,13 +71,13 @@
   <main>
     <div class="wrap hero">
       <h1>단축키가 보이는 튜토리얼 영상,<br>녹화하고 몇 분이면 끝</h1>
-      <p>누른 키를 영상에 띄우고, 클릭한 곳을 자동으로 확대하고, 목소리를 이 컴퓨터 안에서 자막으로 바꿉니다. 편집할 게 거의 남지 않습니다.</p>
+      <p>누른 키는 영상에 뜨고 클릭한 곳은 저절로 확대됩니다. 목소리는 이 컴퓨터 안에서 자막이 됩니다. 녹화를 마치면 손볼 게 별로 없습니다.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/dominkang90/keycast-studio/releases/latest">무료로 내려받기</a>
         <a class="btn" href="#how">어떻게 쓰나요</a>
       </div>
       <p class="small" style="margin-top:14px">Windows 10·11 · macOS 11 이상 · Linux(X11) · 무료 오픈 소스 · 12개 언어</p>
-      <div class="demo"><img src="../demo.gif" width="920" height="518" alt="단축키 표시, 클릭 확대, 자막이 들어간 결과 영상"></div>
+      <div class="demo"><video src="demo.mp4" poster="demo-poster.jpg" width="920" height="518" autoplay muted loop playsinline controls aria-label="KeyCast Studio로 만든 결과 영상: 단축키 표시, 클릭한 곳 확대, 자막"></video></div>
     </div>
 
     <section id="how">
@@ -86,8 +85,8 @@
         <h2>녹화 → 다듬기 → 내보내기</h2>
         <p class="lead">녹화가 끝나면 키 표시, 확대, 커서가 이미 들어간 상태로 편집 화면이 열립니다.</p>
         <div class="steps">
-          <div class="step"><b>녹화</b><span>화면이나 창을 고르고 녹화 시작. 어떤 프로그램에서 누른 키와 클릭이든 시각과 함께 기록됩니다.</span></div>
-          <div class="step"><b>다듬기</b><span>자동 확대 구간과 키 표시를 확인하고, 필요 없는 부분을 잘라내고, 목소리로 자막을 만듭니다.</span></div>
+          <div class="step"><b>녹화</b><span>화면이나 창을 고르고 녹화를 시작합니다. 어느 프로그램에서 누른 키와 클릭이든 시각과 함께 남습니다.</span></div>
+          <div class="step"><b>다듬기</b><span>자동 확대 구간과 키 표시를 확인합니다. 필요 없는 부분은 잘라 내고 목소리로 자막을 만듭니다.</span></div>
           <div class="step"><b>내보내기</b><span>MP4·WebM·GIF로 저장합니다. 1920×1200 이하 녹화는 영상 길이보다 빨리 만들어집니다.</span></div>
         </div>
       </div>
@@ -96,12 +95,12 @@
     <section>
       <div class="wrap">
         <h2>설명하지 않아도 보이는 영상</h2>
-        <p class="lead">튜토리얼에서 가장 자주 받는 질문 "지금 뭘 누른 거예요?"에 영상이 먼저 답합니다.</p>
+        <p class="lead">튜토리얼 댓글에 가장 많이 달리는 "지금 뭘 누른 거예요?"에 영상이 먼저 답합니다.</p>
         <div class="grid">
-          <img src="../readme/keys.ko.svg" alt="누른 단축키를 화면에 표시">
-          <img src="../readme/zoom.ko.svg" alt="클릭한 곳으로 자동 확대">
-          <img src="../readme/subtitles.ko.svg" alt="목소리로 자막 만들기">
-          <img src="../readme/pointer.ko.svg" alt="크고 부드러운 커서">
+          <img src="readme/keys.ko.svg" alt="누른 단축키를 화면에 표시">
+          <img src="readme/zoom.ko.svg" alt="클릭한 곳으로 자동 확대">
+          <img src="readme/subtitles.ko.svg" alt="목소리로 자막 만들기">
+          <img src="readme/pointer.ko.svg" alt="크고 부드러운 커서">
         </div>
       </div>
     </section>
@@ -109,7 +108,7 @@
     <section id="privacy">
       <div class="wrap">
         <h2>키 기록과 개인 정보</h2>
-        <p class="lead">키를 보여 주려면 누른 키를 읽어야 합니다. 그래서 무엇을 읽고, 무엇을 저장하고, 어디에 두는지 먼저 밝힙니다.</p>
+        <p class="lead">키를 보여 주려면 누른 키를 읽어야 합니다. 무엇을 읽고 무엇을 저장해 어디에 두는지 먼저 밝힙니다.</p>
         <ul class="plain">
           <li><b>언제</b>: 녹화하는 동안에만 키와 클릭을 기록합니다.</li>
           <li><b>무엇을</b>: 기본 설정에서는 혼자 친 글자(비밀번호 등)를 저장하기 전에 버리고, 단축키만 남깁니다. 녹화 중 🔒 버튼(Alt+Shift+L)으로 키 기록을 잠시 멈출 수 있습니다.</li>
